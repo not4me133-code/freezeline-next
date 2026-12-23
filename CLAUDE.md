@@ -9,7 +9,7 @@ Static web app (no build step, no backend) that forecasts black-ice risk along a
 - Bridge detection: instant road-name check (`isBridgeName` in `js/geo.js`) enriched asynchronously via OSM Overpass (`way["bridge"="yes"]`, cached in `localStorage`, non-blocking fallback).
 - NWS active winter alerts (US only, `api.weather.gov/alerts/active?point=...`, non-blocking banner inside the forecast sheet).
 - Every network call: 8s timeout (5s for optional enrichments); on failure show a plain error message or fall back gracefully.
-- Live forecasts are never cached. They refetch when older than 30 min or from an earlier clock hour (checked every minute, and on returning to the tab); "Updated N min ago" in the legend is tappable. The last trip (two places) is remembered in localStorage `fl:trip` and reloaded with fresh weather; deep links (?view) skip it.
+- Live forecasts are reused for up to 15 min, shown with their real age; tapping "Updated" always fetches. They refetch when older than 30 min or from an earlier clock hour (checked every minute, and on returning to the tab); "Updated N min ago" in the legend is tappable. The last trip (two places) is remembered in localStorage `fl:trip` and reloaded with fresh weather; deep links (?view) skip it.
 - Validation script: `node scripts/backtest.mjs` backtests `js/risk.js` (`scoreHour()`) against real historical Central NJ winter storms using Open-Meteo ERA5 archive data (`soil_temperature_0_to_7cm` proxy).
 
 ## Risk rules (js/risk.js) — cite FHWA anti-icing manual, Vaisala, Alaska DOT
@@ -33,3 +33,11 @@ On screen, reasons are in plain words (PLAIN in js/app.js, keyed by risk.js `sho
 - Times on another day always name it ("Thu 9 PM", `when()` in js/app.js).
 - NWS alerts: js/alerts.js decides which count, warnings first, with start or end time; checked at up to 8 points along the drive.
 - Bridges: `matchBridges()` in js/geo.js counts a bridge only when both ends sit on the route and it runs the same way. A failed lookup is never shown as "no bridges".
+
+## Big update, Dec 23, 2026
+- Ice chart (buildGrid): x = hour you leave, y = the drive from start (top) to finish, color = risk when you reach that stretch. Plow view keeps the bars.
+- Round trip: state.leg (0 there, 1 back), state.out, state.backHr. backOf(d) is the same roads reversed. Use rt(d), never d.route, in anything about the picked drive.
+- Low now but not later: the headline is "Low risk until Thu 4 PM". Never "clear" or "safe".
+- Shared links: places go after the # (never sent to the server), "Your location" rounded to 2 decimals. sharedDrive() validates; always esc() labels, they can come from a link.
+- Saved drives: localStorage fl:saved, max 6.
+- Intro: the road stays gray until the car reaches it; results come from driveSummary(), so wording stays "ice likely".

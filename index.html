@@ -38,6 +38,9 @@
     <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM11 1h2v3h-2V1Zm0 19h2v3h-2v-3ZM1 11h3v2H1v-2Zm19 0h3v2h-3v-2ZM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1Zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1ZM18.4 4.2l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1ZM6.3 16.3l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1Z" fill="currentColor"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6 6.4 5Z" fill="currentColor"/></symbol>
     <symbol id="i-origin" viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z" fill="currentColor"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 2.6 7.3 7.3l1.4 1.4L11 6.4V15h2V6.4l2.3 2.3 1.4-1.4L12 2.6ZM5 11h3v2H6v7h12v-7h-2v-2h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z" fill="currentColor"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4L2.8 9.6l6.4-.9L12 2.8Zm0 4.6-1.5 3.1-3.4.5 2.5 2.4-.6 3.4 3-1.6 3 1.6-.6-3.4 2.5-2.4-3.4-.5L12 7.4Z" fill="currentColor"/></symbol>
+    <symbol id="i-star-on" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4L2.8 9.6l6.4-.9L12 2.8Z" fill="currentColor"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.41 1.41A9 9 0 1 0 13 3Zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8H12Z" fill="currentColor"/></symbol>
   </svg>
 
@@ -71,6 +74,7 @@
       </div>
       </div>
       <button type="submit" class="primary">Check for ice</button>
+      <section class="saved" id="saved" aria-labelledby="saved-h" hidden><h3 id="saved-h">Saved drives</h3><ul id="saved-list"></ul></section>
       <p class="status" id="status" role="status" aria-live="polite"></p>
       <button type="button" class="text-btn trip-replay" id="trip-replay">Or watch the 2022 Buffalo storm</button>
     </form>
@@ -99,22 +103,31 @@
     <div class="reco" id="reco" hidden><svg class="ico" id="reco-ico"><use href="#i-check"/></svg><span id="reco-text"></span><button type="button" class="reco-btn" id="reco-btn" hidden></button></div>
 
     <div class="leave">
-      <div class="leave-head">
-        <div class="leave-when">
-          <span class="leave-label" id="leave-label">Leaving at</span>
-          <output class="when" id="when" for="hour"></output>
-        </div>
+      <div class="legs" id="legs">
+        <button type="button" class="leg" data-leg="0" aria-pressed="true"><span class="leg-label" id="leave-label">Leave</span><span class="when" id="when"></span><span class="leg-risk" id="risk-out"></span></button>
+        <button type="button" class="leg" data-leg="1" aria-pressed="false"><span class="leg-label">Drive back</span><span class="when" id="when-back"></span><span class="leg-risk" id="risk-back"></span></button>
         <button type="button" class="play" id="play" aria-label="Play through the hours"><svg class="ico"><use href="#i-play"/></svg></button>
       </div>
-      <div class="bars-wrap">
-        <div class="bars" id="bars" aria-hidden="true"></div>
-        <span class="playhead" id="playhead" aria-hidden="true"></span>
-        <input type="range" id="hour" min="0" max="23" step="1" value="0" aria-label="Departure time">
+      <div class="chart" id="chart">
+        <span class="rail" id="rail" aria-hidden="true"></span>
+        <div class="bars-wrap">
+          <canvas class="grid" id="grid" aria-hidden="true"></canvas>
+          <div class="bars" id="bars" aria-hidden="true"></div>
+          <span class="playhead" id="playhead" aria-hidden="true"></span>
+          <span class="tip" id="tip" hidden></span>
+          <input type="range" id="hour" min="0" max="23" step="1" value="0" aria-label="Departure time">
+        </div>
       </div>
       <div class="ticks" id="ticks" aria-hidden="true"></div>
-      <p class="legend" id="legend"><span><i class="dot" style="background:var(--l0)"></i>Low</span><span><i class="dot" style="background:var(--l1)"></i>Watch for ice</span><span><i class="dot" style="background:var(--l2)"></i>Ice likely</span><button type="button" class="fresh" id="fresh" hidden><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span></span></button></p>
+      <p class="how" id="how"></p>
+      <p class="legend" id="legend"><span><i class="dot" style="background:var(--l0)"></i>Low</span><span><i class="dot" style="background:var(--l1)"></i>Watch</span><span><i class="dot" style="background:var(--l2)"></i>Ice</span><button type="button" class="fresh" id="fresh" hidden><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span></span></button></p>
     </div>
 
+    <div class="acts" id="acts">
+      <button type="button" class="act" id="ride"><svg class="ico"><use href="#i-car"/></svg>Drive it</button>
+      <button type="button" class="act" id="share"><svg class="ico"><use href="#i-share"/></svg>Share</button>
+      <button type="button" class="act" id="save" aria-pressed="false"><svg class="ico"><use href="#i-star"/></svg><span>Save</span></button>
+    </div>
     <h2 class="list-title" id="list-title">On your route</h2>
     <ol class="rows" id="rows"></ol>
 
@@ -128,11 +141,15 @@
     <div class="ob-top">
       <span class="ob-brand"><img src="icon.svg" alt="" width="28" height="28">FreezeLine</span>
     </div>
-    <h2 id="ob-title" class="ob-title">Black ice is invisible.<br>See it coming.</h2>
-    <p class="ob-lead">That’s Buffalo on Dec 23, 2022, replayed from real forecasts. It went from rain to ice in three hours. FreezeLine shows you when, before you leave.</p>
-    <div class="ob-btns">
+    <h2 id="ob-title" class="ob-title" aria-live="polite">Black ice is invisible. When would you leave?</h2>
+    <p class="ob-lead" id="ob-lead">Buffalo, December 23, 2022. It’s raining and 36°F, and you have 11 miles to drive.</p>
+    <div class="ob-times" role="group" aria-label="When would you leave?">
+      <button type="button" data-h="7">7 AM</button><button type="button" data-h="8">8 AM</button><button type="button" data-h="9">9 AM</button>
+    </div>
+    <button type="button" class="ob-alt" id="ob-skip">Skip to my drive</button>
+    <div class="ob-btns" id="ob-end">
       <button type="button" class="ob-main" id="ob-drive">Check my drive</button>
-      <button type="button" class="ob-alt" id="ob-watch">Explore this storm</button>
+      <button type="button" class="ob-alt" id="ob-again">Try another time</button>
     </div>
   </dialog>
   <!-- Storm story: the Dec 23, 2022 replay told in five chapters over the real map -->
@@ -160,11 +177,16 @@
     </div>
   </section>
   <!-- Intro readout lives outside the panel so the panel's slide-in never moves it -->
-  <div class="ob-live" aria-hidden="true">
-      <span class="ob-temp" id="ob-temp">36°F</span>
-      <span class="ob-time" id="ob-time">4:00 AM · Fri Dec 23, 2022</span>
-      <span class="ob-state" id="ob-state"><i></i><span>Low</span></span>
-    </div>
+  <div class="live-box ob-live" id="ob-live" aria-hidden="true"><span class="live-temp">36°F</span><span class="live-road">4:00 AM</span><span class="live-meta">Fri Dec 23, 2022</span><span class="live-state"><i class="live-dot"></i><span class="live-say">Raining</span></span></div>
+  <div class="live-box" id="ride-live" hidden><span class="live-temp"></span><span class="live-road"></span><span class="live-meta"></span><span class="live-state"><i class="live-dot"></i><span class="live-say"></span></span><button type="button" class="live-stop" id="ride-stop" aria-label="End the drive"><svg class="ico"><use href="#i-close"/></svg></button></div>
+  <p class="toast" id="toast" role="status" hidden></p>
+  <dialog id="share-box" class="about share-box" aria-labelledby="share-h">
+    <h2 id="share-h">Share this drive</h2>
+    <p class="share-text" id="share-text"></p>
+    <p class="share-note" id="share-note"></p>
+    <button type="button" class="primary" id="share-go">Copy link</button>
+    <form method="dialog"><button class="text-btn">Cancel</button></form>
+  </dialog>
 
   <dialog id="about" class="about">
     <h2>How FreezeLine works</h2>
@@ -178,8 +200,8 @@
     <h3 id="safety">Use your own judgment</h3>
     <p>FreezeLine estimates ice risk from weather forecasts. Forecasts can be wrong, and ice can form where none was predicted. Always drive for the conditions you see, and follow official warnings and road closures. It is not an emergency service: in an emergency, call 911.</p>
     <h3 id="privacy">Your privacy</h3>
-    <p>No account and no tracking. Your theme and your last trip are saved only on this device. To get your forecast, the places and route you check are sent to the free services that power the app (Esri place search, Open-Meteo, OSRM, OpenStreetMap Overpass for bridge detection, and the US National Weather Service API for active winter alerts), which see them the way any website sees a visit. FreezeLine has no server of its own and keeps nothing.</p>
-    <p><button type="button" class="text-btn forget" id="forget">Forget my saved trip</button></p>
+    <p>No account and no tracking. Your theme, your last trip and any drives you save stay only on this device. A link you share contains both places, so only people you send it to see them. To get your forecast, the places and route you check are sent to the free services that power the app (Esri place search, Open-Meteo, OSRM, OpenStreetMap Overpass for bridge detection, and the US National Weather Service API for active winter alerts), which see them the way any website sees a visit. FreezeLine has no server of its own and keeps nothing.</p>
+    <p><button type="button" class="text-btn forget" id="forget">Forget my drives</button></p>
     <p>Data: Open-Meteo (CC BY 4.0), US National Weather Service (api.weather.gov), routes from OSRM and OpenStreetMap contributors, bridge lookups via Overpass API, place search from Esri, with Open-Meteo and Nominatim (OpenStreetMap) as backup, map from OpenFreeMap and OpenMapTiles.</p>
     <form method="dialog"><button class="primary">Got it</button></form>
   </dialog>

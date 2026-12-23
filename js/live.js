@@ -96,13 +96,14 @@ async function fetchWeatherRaw(pts) {
   }
 }
 
-export async function forecast(segments) {
+export async function forecast(segments, { force = false } = {}) {
   const pts = sampleWeatherPoints(segments);
   const cacheKey = `fl:wx:v1:${pts.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';')}`;
   let w = null;
-  try {
+  let fetched = Date.now(); // the real age of the forecast, even when it comes from the cache
+  if (!force) try {
     const hit = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-    if (hit && Date.now() - hit.ts < FORECAST_CACHE_MS && Array.isArray(hit.w) && hit.w.length === pts.length) w = hit.w;
+    if (hit && Date.now() - hit.ts < FORECAST_CACHE_MS && Array.isArray(hit.w) && hit.w.length === pts.length) { w = hit.w; fetched = hit.ts; }
   } catch {}
   if (!w) {
     w = await fetchWeatherRaw(pts);
@@ -133,7 +134,7 @@ export async function forecast(segments) {
       code: pick(p.hourly.weather_code),
     };
   };
-  return { hours, nowIndex, tz, points: w.map(align) };
+  return { hours, nowIndex, tz, fetched, points: w.map(align) };
 }
 
 // Bridges the route drives over, from OpenStreetMap (Overpass). Resolves to Map(segment index -> count).
