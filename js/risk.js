@@ -1,0 +1,88 @@
+// Black-ice risk rules. Plain, explainable, and conservative.
+// Sources: FHWA Anti-Icing Manual (FHWA-RD-95-202): pavement temperature lags air temperature;
+// Vaisala "Transportation and Moisture": frost/black ice forms when the surface drops below the dew point;
+// Alaska DOT/AUTC: -2 to +2 C is the frost and black-ice window.
+// Model "surface" temperature = min(air at 2 m, ground at 0 cm). Open-Meteo blends regional air (e.g. HRRR)
+// with global soil_temperature_0cm (e.g. ICON), which models natural soil — not asphalt or bridge decks.
+
+export const UNKNOWN = -1;
+export const LOW = 0;
+export const ELEVATED = 1;
+export const HIGH = 2;
+export const LEVEL_NAMES = ['Low', 'Elevated', 'High'];
+
+const FREEZING_PRECIP = new Set([56, 57, 66, 67]); // freezing drizzle / freezing rain (WMO codes)
+const SNOW = new Set([71, 73, 75, 77, 85, 86]);
+const WET = 0.1; // mm in an hour counts as moisture on the road
+
+const sumBack = (arr, i, hours) => {
+  let s = 0;
+  for (let k = Math.max(0, i - hours + 1); k <= i; k++) s += arr[k] || 0;
+  return s;
+};
+
+/**
+ * Score one weather point at hour index i.
+ * p: { air[], soil[], dew[], precip[], code[] } hourly arrays in Celsius / mm / WMO codes.
+ * Returns { level, reason, surface }.
+ */
+export function scoreHour(p, i) {
+  const air = p.air[i];
+  const soil = p.soil[i];
+  if (air == null || soil == null) return { level: UNKNOWN, reason: 'No forecast for this hour', short: 'No data', surface: null };
+  const surface = Math.min(air, soil);
+  const code = p.code[i];
+  const wet3 = sumBack(p.precip, i, 3) >= WET;
+  const wet12 = sumBack(p.precip, i, 12) >= WET;
+
+  if (FREEZING_PRECIP.has(code)) return { level: HIGH, reason: 'Freezing rain or drizzle is falling', short: 'Freezing rain', surface };
+
+  // Flash freeze: air was above 0 C with moisture in the last 6 h, and is now at or below 0 C.
+  if (air <= 0) {
+    for (let k = Math.max(0, i - 6); k < i; k++) {
+      if (p.air[k] > 0 && (p.precip[k] || 0) >= WET) return { level: HIGH, reason: 'Flash freeze: wet roads, then the air dropped below 32°F', short: 'Flash freeze', surface };
+    }
+  }
+  if (surface <= 0 && wet3) {
+    // Name what actually fell (the last wet hour in the window), not the weather at this hour:
+    // snow that stopped an hour ago is still snow on the road.
+    let k = i; while (k > i - 2 && (p.precip[k] || 0) < WET) k--;
+    const snow = SNOW.has(p.code[k]);
+    return { level: HIGH, reason: snow ? 'Fresh snow on frozen pavement' : 'Fresh rain on frozen pavement', short: snow ? 'Snow on frozen road' : 'Wet frozen road', surface };
+  }
+  if (surface >= -2 && surface <= 2 && wet12) return { level: ELEVATED, reason: 'Wet roads near freezing (28 to 36°F)', short: 'Wet, near freezing', surface };
+  // Leftovers: snow or rain from the last 24 h doesn't vanish when it stops. On a frozen road it stays as
+  // packed snow or ice, and melt water refreezes when the air drops back below 0 C.
+  if (surface <= 0 && sumBack(p.precip, i, 24) >= WET) {
+    let refreeze = false;
+    if (air <= 0) for (let k = Math.max(0, i - 6); k < i; k++) if (p.air[k] > 0) { refreeze = true; break; }
+    return refreeze
+      ? { level: ELEVATED, reason: 'Refreeze: melt from earlier freezing again', short: 'Refreeze', surface }
+      : { level: ELEVATED, reason: 'Snow or ice from earlier may still be on the road', short: 'Leftover snow or ice', surface };
+  }
+  if (surface <= 0 && p.dew[i] != null && p.dew[i] >= surface - 1) return { level: ELEVATED, reason: 'Frost likely: damp air over frozen pavement', short: 'Frost likely', surface };
+  if (surface <= 0) return { level: LOW, reason: 'Below freezing but dry', short: 'Frozen but dry', surface };
+  return { level: LOW, reason: 'Above freezing', short: 'Above freezing', surface };
+}
+
+/** Score every segment for one hour. Returns array aligned with segments. */
+export function scoreSegments(segments, points, i) {
+  return segments.map((s) => scoreHour(points[s.point], i));
+}
+
+/** Miles at each level for a scored route. */
+export function milesByLevel(segments, scores) {
+  const m = [0, 0, 0];
+  segments.forEach((s, k) => { if (scores[k].level >= 0) m[scores[k].level] += s.miles; });
+  return m;
+}
+
+/** First hour index (>= from) at which any segment reaches HIGH, or -1. */
+export function firstHigh(segments, points, from, to) {
+  for (let i = from; i <= to; i++) {
+    if (segments.some((s) => scoreHour(points[s.point], i).level === HIGH)) return i;
+  }
+  return -1;
+}
+
+export const cToF = (c) => (c == null ? null : c * 9 / 5 + 32);

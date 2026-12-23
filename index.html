@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FreezeLine: will your drive ice over?</title>
+  <meta name="description" content="See where your drive is likely to ice over, hour by hour, and when to leave. Plus a pre-treatment order for plow crews.">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    // Set the theme before first paint. Light is the default; dark only if the user picked it (moon button or ?theme=dark).
+    (() => { try { const t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('fl:theme'); document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'; } catch (e) {} })();
+    // Will the intro show? Decide now, so the forecast panel never flashes before it opens.
+    (() => { try { const q = new URLSearchParams(location.search); if (q.get('welcome') === '1' || (!localStorage.getItem('fl:welcomed') && !q.has('hour') && !q.has('view'))) document.documentElement.dataset.onb = ''; } catch (e) {} })();
+  </script>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="css/font.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 4.03 11.6l4.43 4.43 1.41-1.41-4.43-4.43A6.5 6.5 0 0 0 10.5 4Zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z" fill="currentColor"/></symbol>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M6.6 6.2A2 2 0 0 1 8.5 5h7a2 2 0 0 1 1.9 1.2L19 10h.5A1.5 1.5 0 0 1 21 11.5V17h-2v1.5a1 1 0 0 1-2 0V17H7v1.5a1 1 0 0 1-2 0V17H3v-5.5A1.5 1.5 0 0 1 4.5 10H5l1.6-3.8ZM8.5 7l-1.3 3h9.6l-1.3-3h-7ZM7 12.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm10 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z" fill="currentColor"/></symbol>
+    <symbol id="i-plow" viewBox="0 0 24 24"><path d="M9 6h5.5a1 1 0 0 1 .9.6L17 10h3a1 1 0 0 1 1 1v5h-1.6a2.5 2.5 0 0 0-4.8 0H10.4a2.5 2.5 0 0 0-4.8 0H5v-5a1 1 0 0 1 1-1h2V7a1 1 0 0 1 1-1Zm1 2v2h4.8l-1-2H10ZM1 9.5 4 11v6l-3 1.5v-9ZM8 15.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm9 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z" fill="currentColor"/></symbol>
+    <symbol id="i-snow" viewBox="0 0 24 24"><path d="M11 2h2v4.6l2.3-2.3 1.4 1.4L13 9.4V11h1.6l3.7-3.7 1.4 1.4-2.3 2.3H22v2h-4.6l2.3 2.3-1.4 1.4-3.7-3.7H13v1.6l3.7 3.7-1.4 1.4-2.3-2.3V22h-2v-4.6l-2.3 2.3-1.4-1.4 3.7-3.7V13H9.4l-3.7 3.7-1.4-1.4L6.6 13H2v-2h4.6L4.3 8.7l1.4-1.4L9.4 11H11V9.4L7.3 5.7l1.4-1.4L11 6.6V2Z" fill="currentColor"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 1.5 21h21L12 3Zm-1 6h2v6h-2V9Zm0 8h2v2h-2v-2Z" fill="currentColor"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 11-11-1.4-1.4-9.6 9.6Z" fill="currentColor"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5Z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7V5Zm6 0h4v14h-4V5Z" fill="currentColor"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><path d="M11 2h2v2.07A8 8 0 0 1 19.93 11H22v2h-2.07A8 8 0 0 1 13 19.93V22h-2v-2.07A8 8 0 0 1 4.07 13H2v-2h2.07A8 8 0 0 1 11 4.07V2Zm1 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm0 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z" fill="currentColor"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" fill="currentColor"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06ZM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z" fill="currentColor"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12.3 2a10 10 0 1 0 9.7 12.4A8 8 0 0 1 12.3 2Z" fill="currentColor"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM11 1h2v3h-2V1Zm0 19h2v3h-2v-3ZM1 11h3v2H1v-2Zm19 0h3v2h-3v-2ZM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1Zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1ZM18.4 4.2l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1ZM6.3 16.3l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1Z" fill="currentColor"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6 6.4 5Z" fill="currentColor"/></symbol>
+    <symbol id="i-origin" viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z" fill="currentColor"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.41 1.41A9 9 0 1 0 13 3Zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8H12Z" fill="currentColor"/></symbol>
+  </svg>
+
+  <h1 class="sr-only">FreezeLine: will your drive ice over?</h1>
+
+  <div id="map" class="map" role="region" aria-label="Map of the route colored by ice risk"></div>
+
+  <header class="top">
+    <button type="button" class="pill" id="pill" aria-expanded="false" aria-controls="trip">
+      <svg class="ico"><use href="#i-search"/></svg>
+      <span class="pill-text" id="pill-text">Where are you driving?</span>
+      <img class="pill-logo" src="icon.svg" alt="" width="32" height="32">
+    </button>
+    <form class="trip" id="trip" hidden novalidate>
+      <div class="trip-head">
+        <h2>Check a drive</h2>
+        <button type="button" class="icon-btn" id="trip-close" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="route-fields">
+      <div class="field">
+        <svg class="ico" aria-hidden="true"><use href="#i-origin"/></svg>
+        <label for="from">From</label>
+        <input id="from" name="from" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="from-list" autocomplete="off" spellcheck="false" placeholder="Your location">
+        <ul id="from-list" class="suggest" role="listbox" aria-label="Starting point suggestions" hidden></ul>
+      </div>
+      <div class="field">
+        <svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg>
+        <label for="to">To</label>
+        <input id="to" name="to" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="to-list" autocomplete="off" spellcheck="false" placeholder="Search for a place or address">
+        <ul id="to-list" class="suggest" role="listbox" aria-label="Destination suggestions" hidden></ul>
+      </div>
+      </div>
+      <button type="submit" class="primary">Check for ice</button>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+      <button type="button" class="text-btn trip-replay" id="trip-replay">Or watch the 2022 Buffalo storm</button>
+    </form>
+    <nav class="chips" aria-label="Views">
+      <button type="button" class="chip" data-view="commute" aria-pressed="true"><svg class="ico"><use href="#i-car"/></svg>Drivers</button>
+      <button type="button" class="chip" data-view="plow" aria-pressed="false"><svg class="ico"><use href="#i-plow"/></svg>Plow crews</button>
+    </nav>
+  </header>
+
+  <div class="fabs">
+    <button type="button" class="fab" id="theme" aria-label="Switch to dark map"><svg class="ico"><use href="#i-moon"/></svg></button>
+    <button type="button" class="fab" id="recenter" aria-label="Show the whole route"><svg class="ico"><use href="#i-target"/></svg></button>
+  </div>
+
+  <main class="sheet" id="sheet" data-state="peek" aria-label="Ice forecast">
+    <button type="button" class="grip" id="grip" aria-label="Show more" aria-expanded="false"><span></span></button>
+    <div class="mode" id="mode"><svg class="ico" id="mode-ico"><use href="#i-history"/></svg><span id="mode-text"></span><button type="button" class="mode-btn" id="mode-btn"></button></div>
+    <div class="nws-alert" id="nws-alert" role="status" aria-live="polite" hidden></div>
+    <div class="empty-state" id="empty" hidden>
+      <h2>Where are you driving?</h2>
+      <p>Search a trip to see where ice is likely along it, hour by hour, for the next 36 hours.</p>
+      <button type="button" class="primary" id="empty-search"><svg class="ico"><use href="#i-search"/></svg>Search a trip</button>
+      <button type="button" class="text-btn" id="empty-replay">Or watch the 2022 Buffalo storm</button>
+    </div>
+    <div class="verdict" id="verdict" aria-live="polite"><span class="badge" id="badge"></span><p class="verdict-title" id="v-title"></p><p class="verdict-sub" id="v-sub"></p></div>
+    <div class="reco" id="reco" hidden><svg class="ico" id="reco-ico"><use href="#i-check"/></svg><span id="reco-text"></span><button type="button" class="reco-btn" id="reco-btn" hidden></button></div>
+
+    <div class="leave">
+      <div class="leave-head">
+        <div class="leave-when">
+          <span class="leave-label" id="leave-label">Leaving at</span>
+          <output class="when" id="when" for="hour"></output>
+        </div>
+        <button type="button" class="play" id="play" aria-label="Play through the hours"><svg class="ico"><use href="#i-play"/></svg></button>
+      </div>
+      <div class="bars-wrap">
+        <div class="bars" id="bars" aria-hidden="true"></div>
+        <span class="playhead" id="playhead" aria-hidden="true"></span>
+        <input type="range" id="hour" min="0" max="23" step="1" value="0" aria-label="Departure time">
+      </div>
+      <div class="ticks" id="ticks" aria-hidden="true"></div>
+      <p class="legend" id="legend"><span><i class="dot" style="background:var(--l0)"></i>Low</span><span><i class="dot" style="background:var(--l1)"></i>Watch for ice</span><span><i class="dot" style="background:var(--l2)"></i>Ice likely</span><button type="button" class="fresh" id="fresh" hidden><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span></span></button></p>
+    </div>
+
+    <h2 class="list-title" id="list-title">On your route</h2>
+    <ol class="rows" id="rows"></ol>
+
+    <footer class="fine">
+      <p>Forecast estimate from hourly weather-model data, not a road sensor. Low risk is not a guarantee. Check your state 511 road report before you drive.</p>
+      <p><a href="#about" id="about-link">How FreezeLine works</a> · <a href="#privacy" id="privacy-link">Privacy &amp; safety</a> · <a href="#welcome" id="intro-link">Show the intro</a></p>
+    </footer>
+  </main>
+
+  <dialog class="onboard" id="onboard" aria-labelledby="ob-title">
+    <div class="ob-top">
+      <span class="ob-brand"><img src="icon.svg" alt="" width="28" height="28">FreezeLine</span>
+    </div>
+    <h2 id="ob-title" class="ob-title">Black ice is invisible.<br>See it coming.</h2>
+    <p class="ob-lead">That’s Buffalo on Dec 23, 2022, replayed from real forecasts. It went from rain to ice in three hours. FreezeLine shows you when, before you leave.</p>
+    <div class="ob-btns">
+      <button type="button" class="ob-main" id="ob-drive">Check my drive</button>
+      <button type="button" class="ob-alt" id="ob-watch">Explore this storm</button>
+    </div>
+  </dialog>
+  <!-- Storm story: the Dec 23, 2022 replay told in five chapters over the real map -->
+  <section class="story" id="story" hidden aria-label="Buffalo storm replay">
+    <div class="story-live" aria-hidden="true">
+      <span class="story-temp" id="story-temp"></span>
+      <span class="story-time" id="story-time"></span>
+      <span class="story-state" id="story-state"><i></i><span></span></span>
+    </div>
+    <button type="button" class="story-close" id="story-close" aria-label="Close the replay"><svg class="ico"><use href="#i-close"/></svg></button>
+    <div class="story-card">
+      <div class="story-bars" id="story-bars"></div>
+      <p class="story-step" id="story-step"></p>
+      <h2 class="story-title" id="story-title" aria-live="polite"></h2>
+      <p class="story-body" id="story-body"></p>
+      <div class="story-pick" id="story-pick" hidden>
+        <p class="story-pick-label">Try another departure</p>
+        <div class="story-chips" id="story-chips"></div>
+      </div>
+      <div class="story-ctrl">
+        <button type="button" class="story-pause" id="story-pause" aria-label="Pause"><svg class="ico"><use href="#i-pause"/></svg></button>
+        <button type="button" class="story-next" id="story-next"></button>
+      </div>
+      <button type="button" class="story-again" id="story-again" hidden>Watch it again</button>
+    </div>
+  </section>
+  <!-- Intro readout lives outside the panel so the panel's slide-in never moves it -->
+  <div class="ob-live" aria-hidden="true">
+      <span class="ob-temp" id="ob-temp">36°F</span>
+      <span class="ob-time" id="ob-time">4:00 AM · Fri Dec 23, 2022</span>
+      <span class="ob-state" id="ob-state"><i></i><span>Low</span></span>
+    </div>
+
+  <dialog id="about" class="about">
+    <h2>How FreezeLine works</h2>
+    <p>Your route is split into short pieces. Each piece gets the hourly forecast for its spot: air temperature, ground-surface temperature, rain or snow, dew point and weather type. The road surface is estimated as the colder of the air and the ground. Open-Meteo blends regional air forecasts (such as ~3 km US HRRR) with global ground-surface (0 cm) temperatures (such as ICON), which model natural soil rather than asphalt or bridge decks.</p>
+    <ul>
+      <li><b class="t2">Ice likely</b> freezing rain or drizzle; or a frozen road with fresh rain or snow in the last 3 hours; or a flash freeze (wet roads, then the air drops below 32°F / 0°C within 6 hours).</li>
+      <li><b class="t1">Watch for ice</b> wet roads between 28 and 36°F (−2 to +2°C) in the last 12 hours; or a frozen road with rain or snow in the last 24 hours, because snow and ice stay after it stops and melt refreezes at night; or frost, when damp air meets a frozen road.</li>
+      <li><b class="t0">Low ice risk</b> everything else. Low is not the same as safe.</li>
+    </ul>
+    <p>The rules follow the FHWA anti-icing manual (pavement temperature lags air temperature), Vaisala road-weather guidance (ice forms when the surface drops below the dew point) and Alaska DOT research (28 to 36°F is the black-ice window). Bridges freeze before the roads around them, so the plow view puts bridges first when times tie.</p>
+    <h3 id="safety">Use your own judgment</h3>
+    <p>FreezeLine estimates ice risk from weather forecasts. Forecasts can be wrong, and ice can form where none was predicted. Always drive for the conditions you see, and follow official warnings and road closures. It is not an emergency service: in an emergency, call 911.</p>
+    <h3 id="privacy">Your privacy</h3>
+    <p>No account and no tracking. Your theme and your last trip are saved only on this device. To get your forecast, the places and route you check are sent to the free services that power the app (Esri place search, Open-Meteo, OSRM, OpenStreetMap Overpass for bridge detection, and the US National Weather Service API for active winter alerts), which see them the way any website sees a visit. FreezeLine has no server of its own and keeps nothing.</p>
+    <p><button type="button" class="text-btn forget" id="forget">Forget my saved trip</button></p>
+    <p>Data: Open-Meteo (CC BY 4.0), US National Weather Service (api.weather.gov), routes from OSRM and OpenStreetMap contributors, bridge lookups via Overpass API, place search from Esri, with Open-Meteo and Nominatim (OpenStreetMap) as backup, map from OpenFreeMap and OpenMapTiles.</p>
+    <form method="dialog"><button class="primary">Got it</button></form>
+  </dialog>
+
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

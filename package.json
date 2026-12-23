@@ -1,0 +1,13 @@
+{
+  "name": "freezeline",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hour-by-hour black-ice forecast for your drive, plus a pre-treatment order for plow crews.",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs 5173",
+    "test": "node --test",
+    "bake": "node scripts/bake-buffalo.mjs"
+  },
+  "license": "MIT"
+}
