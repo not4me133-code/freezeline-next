@@ -40,4 +40,5 @@ On screen, reasons are in plain words (PLAIN in js/app.js, keyed by risk.js `sho
 - Low now but not later: the headline is "Low risk until Thu 4 PM". Never "clear" or "safe".
 - Shared links: places go after the # (never sent to the server), "Your location" rounded to 2 decimals. sharedDrive() validates; always esc() labels, they can come from a link.
 - Saved drives: localStorage fl:saved, max 6.
-- Intro: the road stays gray until the car reaches it; results come from driveSummary(), so wording stays "ice likely".
+- Live only. The user removed the Buffalo replay, storm story, intro and every demo on Dec 23, 2026 ("no app has replays"). Do not bring them back. The storm data is only a test fixture.
+- A new drive draws gray, then its ice shows along it (iceWave).

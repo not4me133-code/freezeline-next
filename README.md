@@ -8,7 +8,9 @@ Icy pavement alone is linked to **151,944 crashes, 38,770 injuries, and 559 deat
 
 ## What it does
 
-- **Drivers:** type where you're going. FreezeLine splits the route into short pieces, pulls the hourly forecast for each one, and colors the route green, orange or red. Drag the *Leave at* bars to see how the risk changes with your departure time.
+- **Drivers:** type where you're going. FreezeLine splits the route into short pieces, pulls the hourly forecast for each one, and colors the route green, orange or red. The ice chart shows the whole drive at once: across is the hour you leave, down is the road from start to finish.
+- **Round trip:** add a time to drive back and it checks the way home too.
+- **Drive it, share it, save it:** ride along your route, send someone a link that opens it with a fresh forecast, or keep it on your device.
 - **Plow crews:** major roads ranked by the hour they're first likely to ice, with a pre-treat-by time. Bridges come first when times tie, because bridge decks freeze before the roads around them.
 
 ## How the risk is scored
@@ -47,22 +49,21 @@ npm test                    # risk-rule tests
 node scripts/backtest.mjs   # historical Central NJ storm backtest (Open-Meteo ERA5)
 ```
 
-Links: `?view=plow` opens the plow view; `?welcome=1` replays onboarding; `?hour=N` opens the 2022 Buffalo storm replay at hour `N`.
+Links: `?theme=dark` opens in dark mode. Shared drives keep both places after the `#`, so they are never sent to the site's server.
 
 ## Project layout
 
 ```
 index.html               app shell
 css/app.css              styles (mobile-first, bottom sheet; side panel on wide screens)
-js/app.js                UI, onboarding, Storm Story, sheet, time bars, live search
+js/app.js                UI, ice chart, round trip, sharing, saved drives, search
 js/map.js                MapLibre map and route drawing
 js/risk.js               ice-risk rules
 js/live.js               address search, routing, live forecast, bridges, NWS alerts
-js/geo.js                route splitting & bridge-name check
-data/buffalo-2022.json   Dec 23, 2022 Buffalo storm replay data
-scripts/bake-buffalo.mjs regenerates the Buffalo replay data
+js/geo.js                route splitting & bridge matching
+js/alerts.js             which weather alerts matter, and when
 scripts/backtest.mjs     historical Central NJ storm backtest
-tests/risk.test.mjs      tests
+tests/                   tests, with one real storm as a check on the rules
 ```
 
 ## Built with AI

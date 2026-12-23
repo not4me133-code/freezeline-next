@@ -123,8 +123,6 @@ input { caret-color: var(--blue); }
 .status:empty { display: none; }
 .status.err { color: var(--l2); }
 .status a { color: var(--blue); }
-.trip-replay { min-height: 40px; font-size: 14px; }
-body:not(:has(.sheet[data-mode="empty"])) .trip-replay { display: none; }
 
 /* View switch: one segmented control, the thumb slides to the picked view */
 .chips {
@@ -164,28 +162,17 @@ body:not(:has(.sheet[data-mode="empty"])) .trip-replay { display: none; }
 .sheet[data-state="full"] { height: min(88svh, calc(100svh - var(--top-h, 116px) - 10px)); overflow-y: auto; }
 /* Small position: just the one-line answer, so the map gets the screen */
 .sheet[data-state="mini"] { height: calc(100px + var(--safe-b)); touch-action: none; }
-.sheet[data-state="mini"] :is(.mode, .nws-alert) { display: none; }
+.sheet[data-state="mini"] .nws-alert { display: none; }
 .sheet :is(.reco, .leave, .acts, .list-title, .rows, .fine) { transition: opacity .22s ease-out, visibility 0s; }
 .sheet[data-state="mini"] :is(.reco, .leave, .acts, .list-title, .rows, .fine) { visibility: hidden; opacity: 0; transition: opacity .12s ease-in, visibility 0s .12s; }
-/* Live trips: the search bar already shows the trip (tap it to change), so no extra bar */
-.sheet[data-source="live"] .mode { display: none; }
 .grip { display: grid; place-items: center; height: 28px; width: 100%; border: 0; background: none; margin-bottom: 0; cursor: grab; touch-action: none; }
 .sheet.dragging { transition: none; user-select: none; }
 .sheet[data-state="peek"] { touch-action: none; }
-.mode { touch-action: none; }
 .grip span { width: 36px; height: 4px; border-radius: 2px; background: #d3d6da; }
 .note { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
 .note:empty { display: none; }
 .note b { color: var(--ink); font-weight: 600; }
 
-/* Mode line: says plainly whether this is a replay or your live forecast. Quiet, not another box. */
-.mode { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin: 0 -8px 6px 0; min-height: 40px; font-size: 13px; color: var(--muted); }
-.mode .ico { width: 16px; height: 16px; color: var(--faint); }
-.mode b { color: var(--ink); font-weight: 600; }
-#mode-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.mode-btn { margin-left: auto; height: 40px; border: 0; border-radius: var(--r-sm); background: none; color: var(--blue); font-size: 13px; font-weight: 650; padding: 0 10px; white-space: nowrap; }
-.mode-btn:hover { background: var(--soft); }
-.mode-btn:empty { display: none; }
 .nws-alert {
   display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin: 0 0 10px;
   border-radius: var(--r-md); font-size: 13px; line-height: 1.35;
@@ -227,6 +214,8 @@ body:not(:has(.sheet[data-mode="empty"])) .trip-replay { display: none; }
 .empty-state p { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
 .empty-state .primary { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .empty-state .ico { width: 18px; height: 18px; }
+.saved-empty { list-style: none; margin: 0; padding: 0; } .saved-empty:empty { display: none; }
+body:has(.sheet[data-mode="empty"]) :is(#pill, .fabs) { visibility: hidden; }
 .sheet[data-mode="empty"] { height: auto; }
 .sheet[data-mode="empty"] > :not(.grip, .empty-state) { display: none; }
 
@@ -412,28 +401,16 @@ body:has(#trip:not([hidden])) .sheet[data-mode="empty"] { display: none; }
 [data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
 [data-theme="dark"] .about::backdrop { background: rgba(0, 0, 0, .6); }
 
-/* ---------- Onboarding: the real map replays the real storm; a panel below says what it is ---------- */
-:is(html[data-onb], body.onb) :is(.top, .sheet, .fabs, .maplibregl-ctrl-bottom-right) { visibility: hidden; }
-.onboard[open] { display: flex; flex-direction: column; }
-.onboard {
-  inset: auto 0 0 0; width: 100%; max-width: 100%; height: auto; max-height: 62dvh; margin: 0; border: 0;
-  padding: 16px 22px calc(env(safe-area-inset-bottom, 0px) + 12px);
-  border-radius: 28px 28px 0 0; background: #0b0c0e; color: #fff; overflow: visible; color-scheme: dark;
-  box-shadow: 0 -1px 0 rgba(255, 255, 255, .06);
-}
-.onboard::backdrop { background: transparent; }
-.ob-live { visibility: hidden; }
-:is(html[data-onb], body.onb) .ob-live { visibility: visible; }
-/* What the car sees right now: used by the intro and by "Drive it" */
+/* What the car sees right now: "Drive it" */
 .live-box {
   position: fixed; z-index: 20; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 14px; right: 14px;
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1px 16px; align-items: center; padding: 14px 16px; border-radius: 20px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1px 12px; align-items: center; padding: 14px 14px; border-radius: 20px;
   background: #0b0c0e; color: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, .3); font-variant-numeric: tabular-nums;
 }
 .live-temp { grid-row: 1 / 4; min-width: 78px; font-size: 36px; line-height: 1; font-weight: 700; letter-spacing: -.03em; }
 .live-road { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 650; }
 .live-meta { grid-column: 2; grid-row: 3; color: #b3b8bf; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.live-state { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 7px; font-size: 14px; color: #fff; }
+.live-state { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #fff; }
 .live-say { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; transition: background-color .2s; }
 .live-stop { grid-column: 3; grid-row: 1 / 4; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #2a2d32; color: #fff; }
@@ -447,40 +424,17 @@ body.ride :is(.top, .fabs) { visibility: hidden; }
 .saved li { display: flex; align-items: center; } .saved .icon-btn { color: var(--muted); }
 .saved-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; font-weight: 600; text-align: left; } .saved-go:hover { background: var(--soft); }
 .saved-go .ico { width: 18px; height: 18px; color: var(--blue); } .saved-go span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ob-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.ob-brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; letter-spacing: -.005em; }
-.ob-brand img { border-radius: 7px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); }
-.ob-title { margin: 0 0 10px; font-size: clamp(28px, 8vw, 34px); line-height: 1.06; letter-spacing: -.028em; font-weight: 700; }
-.ob-lead { margin: 0 0 18px; color: #a3a8af; font-size: 15px; line-height: 1.5; max-width: 40ch; }
-.ob-times { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.ob-times button { height: 60px; border: 0; border-radius: var(--r-md); background: #fff; color: #0b0c0e; font-size: 20px; font-weight: 700; letter-spacing: -.01em; transition: transform .16s var(--ease), background-color .18s ease-out, color .18s ease-out; }
-.ob-times button:hover { background: #dfe2e6; } .ob-times button:active { transform: scale(.96); }
-.onboard[data-step="drive"] .ob-times button { background: #1d1f23; color: #8f959d; pointer-events: none; }
-.onboard[data-step="drive"] .ob-times button[aria-pressed="true"] { background: #fff; color: #0b0c0e; }
-.onboard[data-step="done"] :is(.ob-times, #ob-skip), .onboard:not([data-step="done"]) .ob-btns { display: none; }
-#ob-skip { width: 100%; }
-.ob-btns { display: grid; gap: 4px; }
-.ob-main { height: 54px; border: 0; border-radius: 999px; background: #fff; color: #0b0c0e; font-weight: 700; font-size: 16px; transition: transform .15s, background-color .15s; }
-.ob-main:hover { background: #e8eaed; }
-.ob-alt { height: 48px; border: 0; border-radius: 999px; background: none; color: #c4c7cc; font-weight: 600; font-size: 15px; }
-.ob-alt:hover { color: #fff; background: rgba(255, 255, 255, .06); }
-.onboard :focus-visible { outline-color: #8ab4f8; }
-
-@media (min-width: 900px) {
-  .onboard { inset: auto auto 24px 24px; width: 420px; max-height: calc(100vh - 48px); border-radius: 28px; padding: 20px 26px 18px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 24px 64px rgba(0, 0, 0, .4); }
-  
-}
 
 /* No visible scrollbars on the panels: they still scroll by wheel, trackpad, touch and keyboard. */
-.sheet, .suggest, .onboard, dialog { scrollbar-width: none; }
-.sheet::-webkit-scrollbar, .suggest::-webkit-scrollbar, .onboard::-webkit-scrollbar, dialog::-webkit-scrollbar { display: none; }
+.sheet, .suggest, dialog { scrollbar-width: none; }
+.sheet::-webkit-scrollbar, .suggest::-webkit-scrollbar, dialog::-webkit-scrollbar { display: none; }
 
 /* ---------- Motion: feedback and continuity ---------- */
 /* Every tap is acknowledged: controls give a little under your finger. */
-:is(.pill, .chip, .fab, .primary, .secondary, .mode-btn, .reco-btn, .play, .text-btn, .icon-btn, .ob-main, .ob-alt) {
+:is(.pill, .chip, .fab, .primary, .secondary, .reco-btn, .play, .text-btn, .icon-btn) {
   transition: transform .16s var(--ease), background-color .18s ease-out, color .18s ease-out, box-shadow .18s ease-out;
 }
-:is(.pill, .chip, .fab, .primary, .secondary, .mode-btn, .reco-btn, .play, .ob-main):active:not(:disabled) { transform: scale(.96); transition-duration: .08s; }
+:is(.pill, .chip, .fab, .primary, .secondary, .reco-btn, .play):active:not(:disabled) { transform: scale(.96); transition-duration: .08s; }
 .row { transition: background-color .18s ease-out; }
 .row:active { background: var(--soft-2); }
 .row-name, .row-end, .dot { transition: color .2s ease-out, background-color .35s ease-out; }
@@ -499,17 +453,10 @@ body.ride :is(.top, .fabs) { visibility: hidden; }
 .about[open]::backdrop { animation: fade-in .2s ease-out; }
 @keyframes pop-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
 @keyframes fade-in { from { opacity: 0; } }
-.onboard[open] { animation: rise .62s var(--ease) .15s backwards; }
-.onboard[open] :is(.ob-title, .ob-lead) { animation: pop-in .5s var(--ease) backwards; }
-.onboard[open] .ob-title { animation-delay: .32s; }
-.onboard[open] .ob-lead { animation-delay: .4s; }
-@keyframes rise { from { transform: translateY(105%); } }
-@media (min-width: 900px) { @keyframes rise { from { opacity: 0; transform: translateY(24px); } } }
-
 @media (prefers-reduced-motion: reduce) {
-  :is(.pill, .chip, .fab, .primary, .secondary, .mode-btn, .reco-btn, .play, .ob-main):active:not(:disabled) { transform: none; }
+  :is(.pill, .chip, .fab, .primary, .secondary, .reco-btn, .play):active:not(:disabled) { transform: none; }
   .trip.busy::before { animation: none; width: 100%; opacity: .6; }
-  .about[open], .onboard[open], .onboard[open] *, body.onb .ob-live { animation-name: fade-in !important; }
+  .about[open] { animation-name: fade-in !important; }
 }
 
 /* How fresh the live forecast is; tap to update now */
@@ -534,85 +481,15 @@ body.ride :is(.top, .fabs) { visibility: hidden; }
   background: var(--surface); box-shadow: 0 -1px 0 var(--line);
 }
 .about form[method="dialog"] .primary { width: 100%; }
-
-/* ---------- Storm story: chapters over the real map ---------- */
-body.story .top, body.story .sheet, body.story .fabs, body.story .maplibregl-ctrl-bottom-right { visibility: hidden; }
-.story[hidden] { display: none; }
-.story-live {
-  position: fixed; z-index: 20; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 14px; max-width: calc(100% - 84px);
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 12px 16px 13px; border-radius: 20px;
-  background: #0b0c0e; color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 8px 28px rgba(0, 0, 0, .3); font-variant-numeric: tabular-nums;
-}
-.story-temp { font-size: 40px; line-height: 1; font-weight: 700; letter-spacing: -.03em; }
-.story-time { color: #a3a8af; font-size: 13px; font-weight: 600; margin-top: 2px; }
-.story-state { display: flex; align-items: center; gap: 7px; min-width: 0; margin-top: 6px; font-size: 14px; font-weight: 650; }
-.story-state i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c, #34a853); }
-.story-state span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.story-close {
-  position: fixed; z-index: 20; top: calc(env(safe-area-inset-top, 0px) + 14px); right: 14px;
-  width: 48px; height: 48px; border: 0; border-radius: 50%; background: #0b0c0e; color: #fff; display: grid; place-items: center;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 8px 28px rgba(0, 0, 0, .3);
-}
-.story-close:hover { background: #1b1d20; }
-.story-card {
-  position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; max-height: 70svh; overflow-y: auto; scrollbar-width: none;
-  padding: 14px 22px calc(env(safe-area-inset-bottom, 0px) + 18px); border-radius: 28px 28px 0 0;
-  background: #0b0c0e; color: #fff; color-scheme: dark; box-shadow: 0 -1px 0 rgba(255, 255, 255, .06);
-}
-.story-bars { display: flex; gap: 5px; margin-bottom: 12px; }
-.story-bars button { flex: 1; height: 20px; padding: 8px 0; border: 0; background: none; cursor: pointer; }
-.story-bars button span { display: block; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .2); overflow: hidden; }
-.story-bars button span i { display: block; height: 100%; width: 0; background: #fff; border-radius: 2px; }
-.story-step { margin: 0; color: #9ba1a8; font-size: 13px; font-weight: 600; }
-.story-title { text-wrap: balance; margin: 4px 0 8px; font-size: clamp(24px, 7vw, 28px); line-height: 1.1; font-weight: 700; letter-spacing: -.025em; }
-.story-title .num { font-variant-numeric: tabular-nums; }
-.story-body { margin: 0; color: #a3a8af; font-size: 15px; line-height: 1.5; }
-.story-body b { color: #fff; font-weight: 650; }
-.story-pick-label { margin: 16px 0 8px; color: #9ba1a8; font-size: 13px; font-weight: 600; }
-.story-chips { display: flex; gap: 8px; }
-.story-chips button {
-  flex: 1; min-width: 0; padding: 10px 6px 10px 12px; border-radius: var(--r-md); border: 0; background: #17191c; color: #fff; text-align: left;
-  box-shadow: inset 0 0 0 1px #2a2d32; transition: box-shadow .15s, background-color .15s;
-}
-.story-chips button:hover { background: #1d2024; }
-.story-chips button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #fff; background: #1d2024; }
-.story-chips b { display: block; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.story-chips small { display: flex; align-items: center; gap: 5px; margin-top: 3px; color: #a3a8af; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.story-chips small i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.story-ctrl { display: flex; align-items: center; gap: 10px; margin-top: 20px; }
-.story-pause { flex: none; width: 52px; height: 52px; border: 0; border-radius: 50%; background: #202327; color: #fff; display: grid; place-items: center; }
-.story-pause:hover { background: #2a2d32; }
-.story-next { flex: 1; height: 52px; border: 0; border-radius: 999px; background: #fff; color: #0b0c0e; font-weight: 700; font-size: 16px; }
-.story-next:hover { background: #e8eaed; }
-.story-again { display: block; width: 100%; height: 46px; margin-top: 4px; border: 0; border-radius: 999px; background: none; color: #c4c7cc; font-weight: 600; font-size: 15px; }
-.story-again:hover { color: #fff; background: rgba(255, 255, 255, .06); }
-.story-again[hidden] { display: none; }
-.story :focus-visible { outline-color: #8ab4f8; }
-:is(.story-pause, .story-next, .story-close, .story-chips button):active { transform: scale(.96); }
-.story-pause, .story-next, .story-close { transition: transform .16s var(--ease), background-color .18s; }
 .car-pin {
   width: 40px; height: 40px; border-radius: 50%; background: #fff; color: #0b0c0e; display: grid; place-items: center;
   box-shadow: 0 0 0 4px rgba(255, 255, 255, .2), 0 4px 14px rgba(0, 0, 0, .45);
 }
 .car-pin .ico { width: 22px; height: 22px; }
 [data-theme="light"] .car-pin { background: #17181a; color: #fff; box-shadow: 0 0 0 4px rgba(23, 24, 26, .15), 0 4px 14px rgba(0, 0, 0, .3); }
-body.story .story-card { animation: rise .55s var(--ease); }
-body.story :is(.story-live, .story-close) { animation: pop-in .45s var(--ease) .15s backwards; }
-@media (min-width: 900px) {
-  .story-card { left: 24px; right: auto; bottom: 24px; width: 420px; border-radius: 28px; max-height: calc(100vh - 48px); box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 24px 64px rgba(0, 0, 0, .4); }
-  .story-live { top: 24px; left: 24px; }
-  .story-close { top: 24px; right: 24px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  body.story .story-card, body.story :is(.story-live, .story-close) { animation-name: fade-in; }
-}
-.story-compare { display: grid; gap: 8px; margin-top: 4px; }
-.story-compare span { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); background: #17191c; box-shadow: inset 0 0 0 1px #2a2d32; color: #fff; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.story-compare b { width: 52px; font-weight: 700; }
-.story-compare i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 
 /* Paragraphs never end on a lone word */
-:is(.ob-lead, .story-body, .verdict-sub, .empty-state p, .about p, .about li, .fine p, .reco span) { text-wrap: pretty; }
+:is(.verdict-sub, .empty-state p, .about p, .about li, .fine p, .reco span) { text-wrap: pretty; }
 
 /* d: the road's own timeline. Times on the left, a rail, what happened; your pass is the loud row. */
 .rd-plan { --tc: 48px; list-style: none; margin: 2px 0 0; padding: 0; }

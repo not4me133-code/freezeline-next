@@ -30,8 +30,8 @@ test('wet roads near freezing are elevated', () => {
   assert.equal(scoreHour(p, 0).level, ELEVATED);
 });
 
-test('Buffalo Dec 23 2022 replay turns high at the real flash freeze', () => {
-  const d = JSON.parse(readFileSync(new URL('../data/buffalo-2022.json', import.meta.url)));
+test('rules turn high at the real flash freeze', () => {
+  const d = JSON.parse(readFileSync(new URL('./fixtures/buffalo-2022.json', import.meta.url)));
   const s = d.meta.startIndex; // Dec 23, midnight
   const highShare = (h) => d.commute.segments.filter((g) => scoreHour(d.points[g.point], h).level === HIGH).length / d.commute.segments.length;
   assert.equal(highShare(s + 6), 0, 'no high risk at 6 AM');

@@ -6,8 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node scripts/serve.mjs 5173",
-    "test": "node --test",
-    "bake": "node scripts/bake-buffalo.mjs"
+    "test": "node --test"
   },
   "license": "MIT"
 }

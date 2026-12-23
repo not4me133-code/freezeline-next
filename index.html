@@ -10,8 +10,6 @@
   <script>
     // Set the theme before first paint. Light is the default; dark only if the user picked it (moon button or ?theme=dark).
     (() => { try { const t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('fl:theme'); document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'; } catch (e) {} })();
-    // Will the intro show? Decide now, so the forecast panel never flashes before it opens.
-    (() => { try { const q = new URLSearchParams(location.search); if (q.get('welcome') === '1' || (!localStorage.getItem('fl:welcomed') && !q.has('hour') && !q.has('view'))) document.documentElement.dataset.onb = ''; } catch (e) {} })();
   </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -76,7 +74,6 @@
       <button type="submit" class="primary">Check for ice</button>
       <section class="saved" id="saved" aria-labelledby="saved-h" hidden><h3 id="saved-h">Saved drives</h3><ul id="saved-list"></ul></section>
       <p class="status" id="status" role="status" aria-live="polite"></p>
-      <button type="button" class="text-btn trip-replay" id="trip-replay">Or watch the 2022 Buffalo storm</button>
     </form>
     <nav class="chips" aria-label="Views">
       <button type="button" class="chip" data-view="commute" aria-pressed="true"><svg class="ico"><use href="#i-car"/></svg>Drivers</button>
@@ -91,13 +88,12 @@
 
   <main class="sheet" id="sheet" data-state="peek" aria-label="Ice forecast">
     <button type="button" class="grip" id="grip" aria-label="Show more" aria-expanded="false"><span></span></button>
-    <div class="mode" id="mode"><svg class="ico" id="mode-ico"><use href="#i-history"/></svg><span id="mode-text"></span><button type="button" class="mode-btn" id="mode-btn"></button></div>
     <div class="nws-alert" id="nws-alert" role="status" aria-live="polite" hidden></div>
     <div class="empty-state" id="empty" hidden>
-      <h2>Where are you driving?</h2>
-      <p>Search a trip to see where ice is likely along it, hour by hour, for the next 36 hours.</p>
-      <button type="button" class="primary" id="empty-search"><svg class="ico"><use href="#i-search"/></svg>Search a trip</button>
-      <button type="button" class="text-btn" id="empty-replay">Or watch the 2022 Buffalo storm</button>
+      <h2>Black ice is invisible.<br>Check your drive first.</h2>
+      <p>FreezeLine looks at every mile of your route, hour by hour, for the next 36 hours, and shows where ice is likely.</p>
+      <button type="button" class="primary" id="empty-search"><svg class="ico"><use href="#i-search"/></svg>Where are you driving?</button>
+      <ul class="saved-empty" id="saved-empty"></ul>
     </div>
     <div class="verdict" id="verdict" aria-live="polite"><span class="badge" id="badge"></span><p class="verdict-title" id="v-title"></p><p class="verdict-sub" id="v-sub"></p></div>
     <div class="reco" id="reco" hidden><svg class="ico" id="reco-ico"><use href="#i-check"/></svg><span id="reco-text"></span><button type="button" class="reco-btn" id="reco-btn" hidden></button></div>
@@ -133,51 +129,10 @@
 
     <footer class="fine">
       <p>Forecast estimate from hourly weather-model data, not a road sensor. Low risk is not a guarantee. Check your state 511 road report before you drive.</p>
-      <p><a href="#about" id="about-link">How FreezeLine works</a> · <a href="#privacy" id="privacy-link">Privacy &amp; safety</a> · <a href="#welcome" id="intro-link">Show the intro</a></p>
+      <p><a href="#about" id="about-link">How FreezeLine works</a> · <a href="#privacy" id="privacy-link">Privacy &amp; safety</a></p>
     </footer>
   </main>
 
-  <dialog class="onboard" id="onboard" aria-labelledby="ob-title">
-    <div class="ob-top">
-      <span class="ob-brand"><img src="icon.svg" alt="" width="28" height="28">FreezeLine</span>
-    </div>
-    <h2 id="ob-title" class="ob-title" aria-live="polite">Black ice is invisible. When would you leave?</h2>
-    <p class="ob-lead" id="ob-lead">Buffalo, December 23, 2022. It’s raining and 36°F, and you have 11 miles to drive.</p>
-    <div class="ob-times" role="group" aria-label="When would you leave?">
-      <button type="button" data-h="7">7 AM</button><button type="button" data-h="8">8 AM</button><button type="button" data-h="9">9 AM</button>
-    </div>
-    <button type="button" class="ob-alt" id="ob-skip">Skip to my drive</button>
-    <div class="ob-btns" id="ob-end">
-      <button type="button" class="ob-main" id="ob-drive">Check my drive</button>
-      <button type="button" class="ob-alt" id="ob-again">Try another time</button>
-    </div>
-  </dialog>
-  <!-- Storm story: the Dec 23, 2022 replay told in five chapters over the real map -->
-  <section class="story" id="story" hidden aria-label="Buffalo storm replay">
-    <div class="story-live" aria-hidden="true">
-      <span class="story-temp" id="story-temp"></span>
-      <span class="story-time" id="story-time"></span>
-      <span class="story-state" id="story-state"><i></i><span></span></span>
-    </div>
-    <button type="button" class="story-close" id="story-close" aria-label="Close the replay"><svg class="ico"><use href="#i-close"/></svg></button>
-    <div class="story-card">
-      <div class="story-bars" id="story-bars"></div>
-      <p class="story-step" id="story-step"></p>
-      <h2 class="story-title" id="story-title" aria-live="polite"></h2>
-      <p class="story-body" id="story-body"></p>
-      <div class="story-pick" id="story-pick" hidden>
-        <p class="story-pick-label">Try another departure</p>
-        <div class="story-chips" id="story-chips"></div>
-      </div>
-      <div class="story-ctrl">
-        <button type="button" class="story-pause" id="story-pause" aria-label="Pause"><svg class="ico"><use href="#i-pause"/></svg></button>
-        <button type="button" class="story-next" id="story-next"></button>
-      </div>
-      <button type="button" class="story-again" id="story-again" hidden>Watch it again</button>
-    </div>
-  </section>
-  <!-- Intro readout lives outside the panel so the panel's slide-in never moves it -->
-  <div class="live-box ob-live" id="ob-live" aria-hidden="true"><span class="live-temp">36°F</span><span class="live-road">4:00 AM</span><span class="live-meta">Fri Dec 23, 2022</span><span class="live-state"><i class="live-dot"></i><span class="live-say">Raining</span></span></div>
   <div class="live-box" id="ride-live" hidden><span class="live-temp"></span><span class="live-road"></span><span class="live-meta"></span><span class="live-state"><i class="live-dot"></i><span class="live-say"></span></span><button type="button" class="live-stop" id="ride-stop" aria-label="End the drive"><svg class="ico"><use href="#i-close"/></svg></button></div>
   <p class="toast" id="toast" role="status" hidden></p>
   <dialog id="share-box" class="about share-box" aria-labelledby="share-h">
