@@ -748,7 +748,7 @@ function showTip(d, f, box) {
   for (const x of segs) { if (left < x.miles) { s = x; break; } left -= x.miles; }
   const r = score(d, s, state.hour);
   const tip = $('#tip');
-  tip.innerHTML = `<i style="background:${lvlColor(r.level)}"></i><b>${s.road.replace(/\s*\([^)]*\)\s*$/, '')}</b> ${say(r)}${r.surface == null ? '' : `, ${degF(r.surface)}`}`;
+  tip.innerHTML = `<i style="background:${lvlColor(r.level)}"></i><b>${shortRoad(s.road)}</b> ${say(r)}${r.surface == null ? '' : `, ${degF(r.surface)}`}`;
   tip.hidden = false;
   const n = d.windowEnd - d.windowStart + 1; const x = ((state.hour - d.windowStart + .5) / n) * box.width;
   tip.style.left = `${Math.min(box.width - tip.offsetWidth, Math.max(0, x - tip.offsetWidth / 2))}px`;
