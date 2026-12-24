@@ -1,0 +1,6 @@
+// The final exam: roads picked after the networks and cut-offs were frozen, more than 15 km from every road used before.
+import fs from 'node:fs';const used=JSON.parse(fs.readFileSync('../sel.json'));const have=new Set(used.map(x=>x.id));let seed=2026;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32};
+const km=(a,b)=>Math.hypot((a.lat-b.lat)*111,(a.lon-b.lon)*111*Math.cos(a.lat*Math.PI/180));const N='CO CT IA ID IL IN MD ME MN MT NE NH NM NV NY OH OR PA VT WY UT'.split(' ');
+const got=await Promise.all(N.map(async n=>[n,(await(await fetch(`https://mesonet.agron.iastate.edu/api/1/currents.json?network=${n}_RWIS`)).json()).data]));const out=[];
+for(const [n,d] of got){const a=d.filter(x=>x.tsf0!=null&&x.tmpf!=null&&x.scond0&&!have.has(x.station)&&Date.now()-Date.parse(x.utc_valid)<8*3600e3).map(x=>({id:x.station,net:n,name:x.name,lat:+x.lat.toFixed(4),lon:+x.lon.toFixed(4),set:'test'})).filter(x=>used.every(y=>km(x,y)>15)).sort((p,q)=>p.id<q.id?-1:1);let k=0;while(k<6&&a.length){const s=a.splice(Math.floor(rnd()*a.length),1)[0];if(out.every(y=>km(s,y)>15)){out.push(s);k++}}}
+fs.writeFileSync('sel.json',JSON.stringify(out));const c={};out.forEach(x=>c[x.net]=(c[x.net]||0)+1);console.log(out.length,JSON.stringify(c));

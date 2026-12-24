@@ -1,0 +1,4 @@
+// the old FreezeLine used "ground temperature", which day-ahead archives lack; give it the fresher same-day value (an advantage)
+import fs from 'node:fs';const sel=JSON.parse(fs.readFileSync('sel.json')).filter(x=>x.set==='test');let k=0,bad=0;
+fs.mkdirSync('soil',{recursive:true});const w=async()=>{while(k<sel.length){const s=sel[k++],f=`soil/${s.id}.json`;if(fs.existsSync(f))continue;try{const r=await fetch(`https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}&start_date=2025-12-01&end_date=2026-03-15&hourly=soil_temperature_0cm&timeformat=unixtime`);const d=await r.json();if(!d.hourly)throw new Error(JSON.stringify(d).slice(0,100));fs.writeFileSync(f,JSON.stringify(d.hourly.soil_temperature_0cm))}catch(e){bad++;console.log(s.id,e.message)}}};
+await Promise.all([w(),w(),w(),w()]);console.log('soil done, failed',bad);

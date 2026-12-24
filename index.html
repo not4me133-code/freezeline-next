@@ -40,6 +40,7 @@
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4L2.8 9.6l6.4-.9L12 2.8Zm0 4.6-1.5 3.1-3.4.5 2.5 2.4-.6 3.4 3-1.6 3 1.6-.6-3.4 2.5-2.4-3.4-.5L12 7.4Z" fill="currentColor"/></symbol>
     <symbol id="i-star-on" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4L2.8 9.6l6.4-.9L12 2.8Z" fill="currentColor"/></symbol>
     <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 4 4 8h3v9h2V8h3L8 4Zm8 16 4-4h-3V7h-2v9h-3l4 4Z" fill="currentColor"/></symbol>
+    <symbol id="i-line" viewBox="0 0 24 24"><path d="M2.5 15.5c2.6 0 2.9-7 6.2-7s3.3 7 6.6 7 3.6-7 6.2-7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.41 1.41A9 9 0 1 0 13 3Zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8H12Z" fill="currentColor"/></symbol>
   </svg>
 
@@ -85,6 +86,7 @@
 
   <div class="fabs">
     <button type="button" class="fab" id="theme" aria-label="Switch to dark map"><svg class="ico"><use href="#i-moon"/></svg></button>
+    <button type="button" class="fab" id="line" aria-pressed="true" aria-label="Freeze line"><svg class="ico"><use href="#i-line"/></svg></button>
     <button type="button" class="fab" id="recenter" aria-label="Show the whole route"><svg class="ico"><use href="#i-target"/></svg></button>
   </div>
 
@@ -96,6 +98,11 @@
       <p>FreezeLine looks at every mile of your route, hour by hour, for the next 36 hours, and shows where ice is likely.</p>
       <button type="button" class="primary" id="empty-search"><svg class="ico"><use href="#i-search"/></svg>Where are you driving?</button>
       <ul class="saved-empty" id="saved-empty"></ul>
+      <div class="line-box">
+        <button type="button" class="play" id="line-play" aria-label="Play the next 36 hours"><svg class="ico"><use href="#i-play"/></svg></button>
+        <p><b id="line-when">Right now</b><span id="line-note" aria-live="polite">Loading the live freeze line…</span></p>
+        <input type="range" id="line-range" min="0" max="36" step="any" value="0" aria-label="Hours from now">
+      </div>
     </div>
     <div class="verdict" id="verdict" aria-live="polite"><span class="badge" id="badge"></span><p class="verdict-title" id="v-title"></p><p class="verdict-sub" id="v-sub"></p></div>
     <div class="reco" id="reco" hidden><svg class="ico" id="reco-ico"><use href="#i-check"/></svg><span id="reco-text"></span><button type="button" class="reco-btn" id="reco-btn" hidden></button></div>
@@ -128,9 +135,14 @@
     </div>
     <h2 class="list-title" id="list-title">On your route</h2>
     <ol class="rows" id="rows"></ol>
+    <section class="sensors" id="sensors" aria-labelledby="sensors-h" hidden>
+      <h2 class="list-title" id="sensors-h">Road sensors right now</h2>
+      <p class="sensors-sum" id="sensors-sum"></p>
+      <ul id="sensor-list"></ul>
+    </section>
 
     <footer class="fine">
-      <p>Forecast estimate from hourly weather-model data, not a road sensor. Low risk is not a guarantee. Check your state 511 road report before you drive.</p>
+      <p>Ice chances are a forecast, not a measurement. Low risk is not a guarantee. Check your state 511 road report before you drive.</p>
       <p><a href="#about" id="about-link">How FreezeLine works</a> · <a href="#privacy" id="privacy-link">Privacy &amp; safety</a></p>
     </footer>
   </main>
@@ -155,19 +167,30 @@
 
   <dialog id="about" class="about">
     <h2>How FreezeLine works</h2>
-    <p>Your route is split into short pieces. Each piece gets the hourly forecast for its spot: air temperature, ground-surface temperature, rain or snow, dew point and weather type. The road surface is estimated as the colder of the air and the ground. Open-Meteo blends regional air forecasts (such as ~3 km US HRRR) with global ground-surface (0 cm) temperatures (such as ICON), which model natural soil rather than asphalt or bridge decks.</p>
+    <p>Black ice depends on the road, not the air. So FreezeLine works out the temperature of the pavement for every part of your drive, then the chance of ice on it.</p>
+    <p>It learned from thermometers set into real highways, over one winter: 187 of them for temperature, and the 137 that also report ice. Two small neural networks turn the hourly forecast (air, dew point, wind, cloud, sun, rain and snow) into road temperature and a chance of ice. They run in your browser.</p>
     <ul>
-      <li><b class="t2">Ice likely</b> freezing rain or drizzle; or a frozen road with fresh rain or snow in the last 3 hours; or a flash freeze (wet roads, then the air drops below 32°F / 0°C within 6 hours).</li>
-      <li><b class="t1">Watch for ice</b> wet roads between 28 and 36°F (−2 to +2°C) in the last 12 hours; or a frozen road with rain or snow in the last 24 hours, because snow and ice stay after it stops and melt refreezes at night; or frost, when damp air meets a frozen road.</li>
-      <li><b class="t0">Low ice risk</b> everything else. Low is not the same as safe.</li>
+      <li><b class="t2">Ice likely</b> a 40% chance of ice or more, or any freezing rain.</li>
+      <li><b class="t1">Watch for ice</b> a 15% to 40% chance.</li>
+      <li><b class="t0">Low ice risk</b> under 15%. Low is not zero.</li>
     </ul>
-    <p>The rules follow the FHWA anti-icing manual (pavement temperature lags air temperature), Vaisala road-weather guidance (ice forms when the surface drops below the dew point) and Alaska DOT research (28 to 36°F is the black-ice window). Bridges freeze before the roads around them, so the plow view puts bridges first when times tie.</p>
+    <h3>How often is it right?</h3>
+    <p>Once it was finished, we tested it on 57 highway spots it had never seen, in 13 states, through last winter, using only the forecast from the day before. 46 of them also report what is on the road.</p>
+    <ul class="proof">
+      <li><b>2.8°F</b> average miss on road temperature near freezing. Using air and ground forecasts alone missed by 4.6°F.</li>
+      <li><b>75%</b> of the hours when sensors reported ice or snow were flagged. The older rules flagged 65%.</li>
+      <li><b>Half</b> the time it said “ice likely”, the sensor reported ice or snow (50.7%). The older rules were at 45.9%.</li>
+      <li><b>4.4%</b> of the time it said “low”, there was ice anyway. That is why low never means none.</li>
+    </ul>
+    <p>Sensors that were clearly broken were left out. It knows US highways best. Side streets, bridges and shaded curves can be colder, and it can't see plows or salt.</p>
+    <h3>The blue line</h3>
+    <p>The freeze line is where roads cross 32°F. It moves as you change the time. It is drawn from a grid of forecast points, so use it for the big picture and your route's colors for your drive. Numbers in circles are live readings from state road sensors, where states share them.</p>
     <h3 id="safety">Use your own judgment</h3>
     <p>FreezeLine estimates ice risk from weather forecasts. Forecasts can be wrong, and ice can form where none was predicted. Always drive for the conditions you see, and follow official warnings and road closures. It is not an emergency service: in an emergency, call 911.</p>
     <h3 id="privacy">Your privacy</h3>
-    <p>No account and no tracking. Your theme, your last trip, its forecast and any drives you save stay only on this device. If you start from your location, the app shows and shares your town, never your street. A link you share contains both places, so only people you send it to see them. To get your forecast, the places and route you check are sent to the free services that power the app (Esri place search, Open-Meteo, OSRM, OpenStreetMap Overpass for bridge detection, and the US National Weather Service API for active winter alerts), which see them the way any website sees a visit. FreezeLine has no server of its own and keeps nothing.</p>
+    <p>No account and no tracking. Your theme, your last trip, its forecast and any drives you save stay only on this device. If you start from your location, the app shows and shares your town, never your street. A link you share contains both places, so only people you send it to see them. To get your forecast, the places and route you check are sent to the free services that power the app (Esri place search, Open-Meteo, OSRM, OpenStreetMap Overpass for bridge detection, the US National Weather Service for winter alerts, and the Iowa Environmental Mesonet for road sensors, which only learns the states you cross), which see them the way any website sees a visit. FreezeLine has no server of its own and keeps nothing.</p>
     <p><button type="button" class="text-btn forget" id="forget">Forget my drives</button></p>
-    <p>Data: Open-Meteo (CC BY 4.0), US National Weather Service (api.weather.gov), routes from OSRM and OpenStreetMap contributors, bridge lookups via Overpass API, place search from Esri, with Open-Meteo and Nominatim (OpenStreetMap) as backup, map from OpenFreeMap and OpenMapTiles.</p>
+    <p>Data: Open-Meteo (CC BY 4.0), US National Weather Service (api.weather.gov), routes from OSRM and OpenStreetMap contributors, bridge lookups via Overpass API, live road sensors from state transportation departments via the Iowa Environmental Mesonet (Iowa State University), place search from Esri, with Open-Meteo and Nominatim (OpenStreetMap) as backup, map from OpenFreeMap and OpenMapTiles.</p>
     <form method="dialog"><button class="primary">Got it</button></form>
   </dialog>
 

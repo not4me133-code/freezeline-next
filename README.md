@@ -13,20 +13,34 @@ Icy pavement alone is linked to **151,944 crashes, 38,770 injuries, and 559 deat
 - **Drive it in 3D:** the map tilts behind a car and plays the drive you picked, with the forecast light, snow, road temperature and ice for the minute you would be at each spot.
 - **Share it, save it:** send someone a link that opens it with a fresh forecast, or keep it on your device.
 - **Plow crews:** major roads ranked by the hour they're first likely to ice, with a pre-treat-by time. Bridges come first when times tie, because bridge decks freeze before the roads around them.
+- **The freeze line:** a live line on the map where road surfaces cross 32°F. Slide the time and it moves. It is the first thing you see, across the whole country, before you type anything.
+- **Road sensors:** where states share them, live readings from thermometers in the pavement along your drive, next to what FreezeLine expected.
 
 ## How the risk is scored
 
-Road surface temperature is estimated as the colder of the air and ground temperature from the weather model (Open-Meteo blends regional air forecasts like ~3 km US HRRR with global `soil_temperature_0cm` like ICON, which models natural soil — not asphalt or bridge decks). Missing forecast hours show gray **No data**, never green **Low ice risk**.
+Black ice depends on the road, not the air. Two small neural networks, trained from scratch for this app, run in the browser:
+
+1. The hourly forecast (air, dew point, wind, cloud, sun, precipitation) becomes a **road temperature**.
+2. Road temperature plus recent rain, snow and damp air becomes a **chance of ice**.
+
+They learned from pavement sensors on 187 US highway spots over one winter (137 of them also report ice). The final exam was 57 spots they had never seen, in a winter they had never seen, using only the forecast made the day before:
+
+| | Hand-written rules | Trained model |
+|---|---|---|
+| Average miss on road temperature, near freezing | 4.6°F | **2.8°F** |
+| Icy hours flagged | 65% | **75%** |
+| Hours without ice flagged anyway | 22% | **21%** |
+| Ice was there when it said "low" | 6.3% | **4.4%** |
 
 | Level | When |
 |---|---|
-| **Ice likely** | Freezing rain or drizzle; or a frozen surface with fresh moisture in the last 3 h; or a flash freeze (wet roads, then the air drops below 32°F within 6 h) |
-| **Watch for ice** | Wet roads between 28 and 36°F in the last 12 h; or frost (damp air over a frozen surface) |
-| **Low ice risk** | Everything else. Low is not the same as safe. |
+| **Ice likely** | 40% chance of ice or more, or any freezing rain |
+| **Watch for ice** | 15% to 40% |
+| **Low ice risk** | Under 15%. Low is not the same as safe. |
 
-Sources for the rules: FHWA Anti-Icing Manual (FHWA-RD-95-202), Vaisala road-weather guidance on dew point and frost, Alaska DOT/AUTC black-ice research, FHWA bridge deck research (FHWA-RD-99-158).
+How it was trained and tested, every result, and what it can't do: [ml/README.md](ml/README.md). If a forecast is missing something the networks need, the app falls back to its older rules, based on the FHWA Anti-Icing Manual (FHWA-RD-95-202), Vaisala guidance on dew point and frost, and Alaska DOT/AUTC black-ice research. Missing hours show gray **No data**, never green.
 
-FreezeLine is a forecast estimate, not a road sensor. Always check your state 511 road report.
+FreezeLine is a forecast. Always check your state 511 road report.
 
 ## Data (all free, no API keys)
 
@@ -36,6 +50,7 @@ FreezeLine is a forecast estimate, not a road sensor. Always check your state 51
 | Driving routes and road names | [OSRM](https://project-osrm.org/) on [OpenStreetMap](https://www.openstreetmap.org/copyright) data |
 | Place search | [Esri World Geocoding](https://developers.arcgis.com/rest/geocode/) suggest (towns, addresses, landmarks and businesses as you type, no key); backup: [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api) and [Nominatim](https://nominatim.org/) / OpenStreetMap |
 | Bridge detection | Bridges the route drives over, from OpenStreetMap via [Overpass](https://overpass-api.de/). Overpasses crossing above the road are left out. If the server is down, the plow list says so and the app tries again. |
+| Live and archived road sensors | State transportation departments, via the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/RWIS/) (Iowa State University) |
 | Active winter alerts (US) | [NWS API](https://api.weather.gov/alerts/active) (free, no key) |
 | Map | [OpenFreeMap](https://openfreemap.org/) / [OpenMapTiles](https://openmaptiles.org/), drawn with [MapLibre GL JS](https://maplibre.org/) |
 | Font | Public Sans (SIL Open Font License, see `css/OFL.txt`) |
@@ -46,7 +61,7 @@ No build step. Any static server works.
 
 ```
 npm start                   # http://localhost:5173
-npm test                    # risk-rule tests
+npm test                    # all tests
 node scripts/backtest.mjs   # historical Central NJ storm backtest (Open-Meteo ERA5)
 ```
 
@@ -59,11 +74,15 @@ index.html               app shell
 css/app.css              styles (mobile-first, bottom sheet; side panel on wide screens)
 js/app.js                UI, ice chart, round trip, sharing, saved drives, search
 js/map.js                MapLibre map and route drawing
-js/risk.js               ice-risk rules
+js/road.js               the two trained networks (weights in js/road-model.js)
+js/risk.js               chance of ice to risk level, and the older rules as a fallback
+js/freeze.js             the live 32°F line (WebGL)
+js/sensors.js            live road sensors along the drive
 js/live.js               address search, routing, live forecast, bridges, NWS alerts
 js/geo.js                route splitting & bridge matching
 js/alerts.js             which weather alerts matter, and when
 scripts/backtest.mjs     historical Central NJ storm backtest
+ml/                      training, tests and results
 tests/                   tests, with one real storm as a check on the rules
 ```
 

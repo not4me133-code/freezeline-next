@@ -2,6 +2,8 @@
 // One base map, recolored by us: tone 0 is daylight, tone 1 is night. Light and dark themes are just the two ends,
 // so switching fades instead of reloading, and the 3D drive can go from dusk to dark on the way.
 import { simplifyLine } from './geo.js';
+import { createAir } from './air.js';
+import { createFreezeLine } from './freeze.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const DAY = { land: '#f4f5f6', water: '#c4d7e8', green: '#e2ebdf', area: '#edeff1', bldg: '#e3e6ea', road: '#ffffff', main: '#ffffff', casing: '#d2d7dd', border: '#a8afb9', label: '#454b54', wet: '#5f7f9d', halo: '#ffffff', shadow: '#3c4043', case: '#ffffff', pin: '#17181a', pinIn: '#ffffff' };
@@ -16,7 +18,7 @@ export function mixHex(a, b, f) {
   return '#' + x.map((v, k) => Math.round(v + (y[k] - v) * f).toString(16).padStart(2, '0')).join('');
 }
 
-export function createMap(container, { onSegmentClick, tooltip, theme = 'light' }) {
+export function createMap(container, { onSegmentClick, onSensorClick, onFreeze = () => {}, tooltip, theme = 'light', still = false }) {
   let night = theme === 'dark';
   const map = new maplibregl.Map({
     container,
@@ -38,9 +40,10 @@ export function createMap(container, { onSegmentClick, tooltip, theme = 'light' 
   }), 'bottom-left');
   const nav = new maplibregl.NavigationControl({ showCompass: false });
 
+  const freeze = createFreezeLine(map, { still, onStatus: (s) => onFreeze(s) });
   let installed = false;
   let segments = []; let lines = []; // lines[i]: the piece's shape, thinned to what the eye can see
-  let routeData = EMPTY; let pinData = EMPTY;
+  let routeData = EMPTY; let pinData = EMPTY; let sensorData = EMPTY; let sensorAll = EMPTY;
   // Route draw-in: how much of the route (0..1 of its length) is on screen, plus the last paint.
   let progress = 1;
   let lengths = []; let total = 0;
@@ -65,22 +68,41 @@ export function createMap(container, { onSegmentClick, tooltip, theme = 'light' 
       if (type === 'background') swatches.push([id, 'background-color', 'land']);
       else if (type === 'fill') swatches.push([id, 'fill-color', src === 'water' ? 'water' : src === 'building' ? 'bldg' : src === 'park' || /wood|grass|cemetery|pitch/.test(id) ? 'green' : 'area'], ...(l.paint?.['fill-outline-color'] ? [[id, 'fill-outline-color', src === 'park' ? 'green' : 'bldg']] : []));
       else if (type === 'line') swatches.push([id, 'line-color', src === 'waterway' ? 'water' : src === 'boundary' ? 'border' : src === 'park' ? 'green' : /casing/.test(id) ? 'casing' : /motorway|trunk/.test(id) ? 'main' : 'road']);
-      else if (type === 'symbol') swatches.push([id, 'text-color', /^water/.test(src) ? 'wet' : 'label'], [id, 'text-halo-color', 'halo']);
+      // Seas and rivers get one name, not the same name again in a second alphabet.
+      if (type === 'symbol' && /^water/.test(src)) l.layout['text-field'] = ['coalesce', ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name']];
+      if (type === 'symbol') swatches.push([id, 'text-color', /^water/.test(src) ? 'wet' : 'label'], [id, 'text-halo-color', 'halo']);
     }
     const byId = new Map(style.layers.map((l) => [l.id, l])); const pal = palette(tone);
     for (const [id, prop, key] of swatches) { const l = byId.get(id); l.paint = { ...l.paint, [prop]: pal[key] }; }
-    swatches.push(['route-shadow', 'line-color', 'shadow'], ['route-casing', 'line-color', 'case'], ['pins', 'circle-color', 'pinIn'], ['pins', 'circle-stroke-color', 'pin'], ['pins-end', 'circle-color', 'pin'], ['pins-end', 'circle-stroke-color', 'pinIn']);
+    swatches.push(['route-shadow', 'line-color', 'shadow'], ['route-casing', 'line-color', 'case'], ['pins', 'circle-color', 'pinIn'], ['pins', 'circle-stroke-color', 'pin'], ['pins-end', 'circle-color', 'pin'], ['pins-end', 'circle-stroke-color', 'pinIn'], ['sensor', 'circle-color', 'pinIn'], ['sensor-far', 'circle-color', 'pinIn'], ['sensor-text', 'text-color', 'pin']);
   }
   const palette = (t) => Object.fromEntries(Object.keys(DAY).map((k) => [k, mixHex(DAY[k], NIGHT[k], t)]));
   function setTone(t) {
-    tone = t;
+    tone = t; freeze.setNight(t);
     if (!installed) return;
     const pal = palette(t);
     for (const [id, prop, key] of swatches) map.setPaintProperty(id, prop, pal[key]);
   }
 
+  /* ---------- the globe (only when the visit starts on the home screen) ---------- */
+  // Zooming in blends the globe into a flat map, but never quite reaches flat: going fully flat makes the engine
+  // rebuild its programs, which freezes the picture for half a second. That waits until nothing is moving.
+  const GLOBE = { type: ['interpolate', ['exponential', 0.05], ['zoom'], 4.2, 'vertical-perspective', 24, 'mercator'] };
+  let globe = false; let home = false; let diving = 0;
+  function useGlobe() { home = globe = true; if (installed) map.setProjection(GLOBE); }
+  function flatten() { if (!globe || !installed || map.isMoving() || map.getZoom() < 5.6) return; globe = false; map.setProjection({ type: 'mercator' }); thinSensors(); }
+  map.on('moveend', () => { if (globe && map.getZoom() >= 5.6) setTimeout(flatten, Math.max(0, diving - performance.now())); });
+  map.on('zoom', () => { if (home && !globe && installed && map.getZoom() < 5.4) { globe = true; map.setProjection(GLOBE); } });
+
+  // Ask for the map tiles where a dive will land, so the roads are there when we arrive.
+  function warm({ center, zoom }) {
+    const url = Object.keys(map.getStyle().sources).map((id) => map.getSource(id)).find((x) => x?.type === 'vector' && x.tiles)?.tiles[0]; if (!url) return;
+    const z = Math.min(14, Math.floor(zoom)); const n = 2 ** z; const c = maplibregl.MercatorCoordinate.fromLngLat(center); const { clientWidth: W, clientHeight: H } = map.getContainer(); const px = 512 * 2 ** (zoom - z);
+    for (let x = Math.floor(c.x * n - W / 2 / px); x <= c.x * n + W / 2 / px; x++) for (let y = Math.floor(c.y * n - H / 2 / px); y <= c.y * n + H / 2 / px; y++) if (x >= 0 && y >= 0 && x < n && y < n) fetch(url.replace('{z}', z).replace('{x}', x).replace('{y}', y)).catch(() => {});
+  }
   function install() {
     if (installed) return;
+    if (globe) map.setProjection(GLOBE);
     // Draw the route above every road and area layer, but under the labels. (Some styles mix early
     // label layers in between road layers, so "first label" is not enough.)
     const layers = map.getStyle().layers;
@@ -100,6 +122,14 @@ export function createMap(container, { onSegmentClick, tooltip, theme = 'light' 
     const c = palette(tone); const pin = { 'circle-radius': 7, 'circle-stroke-width': 3.5 };
     map.addLayer({ id: 'pins', type: 'circle', source: 'pins', filter: ['==', ['get', 'kind'], 'start'], paint: { ...pin, 'circle-color': c.pinIn, 'circle-stroke-color': c.pin } });
     map.addLayer({ id: 'pins-end', type: 'circle', source: 'pins', filter: ['==', ['get', 'kind'], 'end'], paint: { ...pin, 'circle-color': c.pin, 'circle-stroke-color': c.pinIn } });
+    // Live road sensors: a small plate with the pavement temperature, ringed by what's on the road.
+    map.addSource('sensors', { type: 'geojson', data: sensorData });
+    const ring = ['match', ['get', 'key'], 'ice', '#d93025', 'cold', '#e8710a', '#7b838e'];
+    map.addLayer({ id: 'sensor', type: 'circle', source: 'sensors', minzoom: 6.4, paint: { 'circle-radius': 14, 'circle-color': c.pinIn, 'circle-stroke-width': 2.5, 'circle-stroke-color': ring } }, 'pins');
+    map.addLayer({ id: 'sensor-far', type: 'circle', source: 'sensors', maxzoom: 6.4, paint: { 'circle-radius': 4.5, 'circle-color': c.pinIn, 'circle-stroke-width': 2, 'circle-stroke-color': ring } }, 'pins');
+    map.addLayer({ id: 'sensor-text', type: 'symbol', source: 'sensors', minzoom: 6.4, layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-offset': [0.12, 0] }, paint: { 'text-color': c.pin } }, 'pins');
+    freeze.install('route-shadow');
+    map.addLayer(createAir(() => tone), 'route-shadow');
     installed = true;
     if (!swatches.length) classify({ layers: [{ id: 'background', type: 'background' }] });
     setTone(tone);
@@ -123,12 +153,34 @@ export function createMap(container, { onSegmentClick, tooltip, theme = 'light' 
   map.on('mouseenter', 'route-line', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'route-line', () => { map.getCanvas().style.cursor = ''; });
   map.on('click', 'route-line', (e) => {
-    if (riding) return;
+    if (riding || map.queryRenderedFeatures(e.point, { layers: ['sensor', 'sensor-far'] }).length) return;
     const seg = segments[e.features[0].properties.i];
     if (!seg) return;
     popup.setLngLat(e.lngLat).setHTML(tooltip(seg)).addTo(map);
     onSegmentClick(seg);
   });
+
+  // Sensors closer than a plate apart on screen: keep the one that matters most, bring the rest back as you zoom in.
+  function thinSensors() {
+    const gap = map.getZoom() >= 6.4 ? 31 : 12; const kept = [];
+    const rank = { ice: 0, cold: 1, ok: 2 };
+    for (const f of [...sensorAll.features].sort((a, b) => rank[a.properties.key] - rank[b.properties.key])) {
+      const p = map.project(f.geometry.coordinates);
+      if (kept.every((k) => Math.hypot(k.p.x - p.x, k.p.y - p.y) >= gap)) kept.push({ f, p });
+    }
+    sensorData = { type: 'FeatureCollection', features: kept.map((k) => k.f) };
+    if (installed) map.getSource('sensors').setData(sensorData);
+  }
+  map.on('zoomend', () => { if (sensorAll.features.length) thinSensors(); });
+  for (const id of ['sensor', 'sensor-far']) {
+    map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+    map.on('click', id, (e) => {
+      if (riding) return;
+      const f = e.features[0]; e.preventDefault();
+      popup.setLngLat(f.geometry.coordinates).setHTML(onSensorClick(f.properties.k)).addTo(map);
+    });
+  }
 
   /* ---------- the route ---------- */
   // Length of each piece of road, in rough screen-independent units, so the line draws at an even speed.
@@ -219,13 +271,18 @@ export function createMap(container, { onSegmentClick, tooltip, theme = 'light' 
   return {
     ready,
     map,
+    freeze,
+    setSensors(list) {
+      sensorAll = { type: 'FeatureCollection', features: list.map((s, k) => ({ type: 'Feature', properties: { k, key: s.key === 'ice' ? 'ice' : s.key === 'wet' && s.f <= 32.5 ? 'cold' : 'ok', label: `${Math.round(s.f)}°` }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } })) };
+      thinSensors();
+    },
     showZoom(on) { if (on && !map.hasControl(nav)) map.addControl(nav, 'bottom-right'); if (!on && map.hasControl(nav)) map.removeControl(nav); },
     setTheme(t) {
       const was = night; night = t === 'dark';
       popup.remove();
       if (was !== night || tone !== +night) setTone(+night);
     },
-    setTone,
+    setTone, useGlobe,
     // Where the car is (its spot on the road, which piece, which way it points) and where the camera looks, f of the way along.
     pathAt(f) {
       if (!path) makePath();
@@ -240,6 +297,7 @@ export function createMap(container, { onSegmentClick, tooltip, theme = 'light' 
       map.setPaintProperty('route-casing', 'line-width', on ? pick(w[1], w[1]) : pick(14, 11));
       map.setPaintProperty('route-line', 'line-width', on ? pick(w[2], w[2]) : pick(9, 6.5));
       map.setLayoutProperty('route-gloss', 'visibility', on ? 'visible' : 'none');
+      freeze.setWash(on ? 0.55 : 1);
       if (map.getLayer('building-3d')) map.setLayoutProperty('building-3d', 'visibility', on ? 'visible' : 'none');
       if (map.getLayer('poi_r1')) map.setLayoutProperty('poi_r1', 'visibility', on ? 'none' : 'visible');
       for (const h of ['dragPan', 'scrollZoom', 'touchZoomRotate', 'doubleClickZoom', 'boxZoom', 'keyboard']) map[h][on ? 'disable' : 'enable']();
@@ -279,7 +337,9 @@ export function createMap(container, { onSegmentClick, tooltip, theme = 'light' 
       if (!segs.length) return;
       const b = new maplibregl.LngLatBounds();
       for (const s of segs) for (const [lat, lon] of s.coords) b.extend([lon, lat]);
-      map.fitBounds(b, { padding, maxZoom: 15, pitch: 0, bearing: 0, animate, duration: animate ? ms : 0, easing: (x) => 1 - Math.pow(1 - x, 4) });
+      const land = animate && map.getZoom() < 4.8 ? map.cameraForBounds(b, { padding }) : null;
+      const dive = !!land && map.getZoom() + 1.5 < land.zoom; if (dive) { warm(land); diving = performance.now() + 5200; } // from the globe down to the road: slower
+      map.fitBounds(b, { padding, maxZoom: 15, pitch: 0, bearing: 0, animate, duration: animate ? (dive ? 2300 : ms) : 0, easing: dive ? (x) => x * x * x * (x * (x * 6 - 15) + 10) : (x) => 1 - Math.pow(1 - x, 4) });
     },
   };
 }

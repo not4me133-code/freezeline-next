@@ -371,7 +371,7 @@ body:has(#trip:not([hidden])) .sheet[data-mode="empty"] { display: none; }
   .ride-stop { top: 20px; right: 20px; } .ride-card { bottom: 24px; }
   .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: 0; }
   .maplibregl-ctrl-bottom-left { left: 424px; }
-  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { margin: 0 18px 140px 0; }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { margin: 0 18px 198px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet, .playhead.glide, .fabs, .chips::before { transition: none; }
@@ -540,3 +540,23 @@ body.ride .maplibregl-ctrl-bottom-left { bottom: calc(var(--ride-h, 170px) + 16p
 .rd-plan li.you .rd-time { color: inherit; font-weight: 650; }
 .rd-plan li.you .rd-dot { width: 12px; height: 12px; background: currentColor; }
 .rd-plan li.end { color: var(--muted); }
+
+/* ---------- The freeze line, live road sensors ---------- */
+.freeze-tag { padding: 2px 8px; border-radius: 999px; background: #1769c4; color: #fff; font: 700 12px/18px "Public Sans", system-ui, sans-serif; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px #fff, var(--e1); pointer-events: none; }
+.freeze-tag.night { background: #7cc4ff; color: #0b1118; box-shadow: 0 0 0 2px #0b1118; }
+#line { color: var(--muted); } #line[aria-pressed="true"] { color: var(--blue); }
+.row-end small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+.sensors { margin-top: 8px; } .sensors-sum { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
+.sensors ul { list-style: none; margin: 0; padding: 0; }
+.sensors li { display: grid; grid-template-columns: 46px 1fr auto; gap: 12px; align-items: center; min-height: 60px; }
+.sensors li + li { border-top: 1px solid var(--line); } .sensors li:has(.text-btn) { display: grid; grid-template-columns: 1fr; min-height: 48px; }
+.plate { display: grid; place-items: center; width: 44px; height: 32px; border-radius: 999px; box-shadow: inset 0 0 0 2px var(--faint); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.plate.ice { box-shadow: inset 0 0 0 2px var(--l2); } .plate.cold { box-shadow: inset 0 0 0 2px var(--l1); }
+.sensor-guess { text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; } .sensor-guess b { display: block; font-size: 14px; font-weight: 650; color: var(--ink); }
+.sheet[data-state="mini"] .sensors { visibility: hidden; opacity: 0; } .sheet[data-mode="loading"] > .sensors { display: none; }
+.line-box { display: grid; grid-template-columns: 44px 1fr; gap: 2px 12px; align-items: center; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.empty-state .line-box p { display: grid; margin: 0; font-size: 13px; line-height: 1.35; } .line-box b { font-size: 17px; line-height: 1.3; color: var(--ink); font-variant-numeric: tabular-nums; }
+.line-box input { grid-column: 1 / -1; width: 100%; height: 40px; margin: 0; accent-color: var(--blue); cursor: pointer; }
+.about .proof { list-style: none; padding: 0; } .about .proof li { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line); } .about .proof b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.line-box :is(.play, input) { transition: opacity .3s var(--ease); } .line-box:not([data-ready="true"]) :is(.play, input) { opacity: .35; pointer-events: none; }
+body.ride .freeze-tag { display: none; }

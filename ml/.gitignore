@@ -1,0 +1,9 @@
+**/d/
+**/soil/
+*.pkl
+qc.json
+lab.json
+chk.json
+model.json
+both.json
+__pycache__/

@@ -1,6 +1,7 @@
 // Live mode: address -> route -> hourly forecast along the route. All free, no keys.
 import { chunkRoute, gridKey, haversineMi, simplifyLine, matchBridges } from './geo.js';
 import { isIceAlert, sortAlerts } from './alerts.js';
+import { roadTemps, iceChance } from './road.js';
 
 const TIMEOUT_MS = 8000;
 const FORECAST_TIMEOUT_MS = 25000;
@@ -49,7 +50,7 @@ export async function route(a, b) {
 function pruneRoutes() {
   try {
     const keys = Object.keys(localStorage);
-    keys.filter((k) => /^fl:route:v[12]:|^fl:wx:v1:/.test(k)).forEach((k) => localStorage.removeItem(k));
+    keys.filter((k) => /^fl:route:v[12]:|^fl:wx:v[12]:/.test(k)).forEach((k) => localStorage.removeItem(k));
     keys.filter((k) => k.startsWith('fl:route:v3:')).slice(ROUTES_KEPT - 1).forEach((k) => localStorage.removeItem(k));
     keys.filter((k) => k.startsWith('fl:bridges:')).slice(60).forEach((k) => localStorage.removeItem(k));
   } catch {}
@@ -88,7 +89,7 @@ function pruneForecastCache() {
     const now = Date.now();
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
-      if (!k || !k.startsWith('fl:wx:v2:')) continue;
+      if (!k || !k.startsWith('fl:wx:v3:')) continue;
       const row = JSON.parse(localStorage.getItem(k) || 'null');
       if (!row || now - row.ts > FORECAST_KEEP_MS) localStorage.removeItem(k);
     }
@@ -97,7 +98,7 @@ function pruneForecastCache() {
 
 async function fetchWeatherRaw(pts) {
   const buildUrl = (batch) => `https://api.open-meteo.com/v1/forecast?latitude=${batch.map((p) => p[0]).join(',')}&longitude=${batch.map((p) => p[1]).join(',')}`
-    + '&hourly=temperature_2m,soil_temperature_0cm,dew_point_2m,precipitation,weather_code&past_days=1&forecast_days=4&timezone=auto&timeformat=unixtime';
+    + '&hourly=temperature_2m,soil_temperature_0cm,dew_point_2m,precipitation,weather_code,wind_speed_10m,cloud_cover,shortwave_radiation&past_days=3&forecast_days=4&timezone=auto&timeformat=unixtime';
   const fetchOne = async (batch) => {
     const res = await getJSON(buildUrl(batch), 'Weather service', FORECAST_TIMEOUT_MS);
     return Array.isArray(res) ? res : [res];
@@ -118,7 +119,7 @@ async function fetchWeatherRaw(pts) {
 
 export async function forecast(segments, { force = false } = {}) {
   const pts = sampleWeatherPoints(segments);
-  const cacheKey = `fl:wx:v2:${pts.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';')}`;
+  const cacheKey = `fl:wx:v3:${pts.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';')}`;
   let w = null; let old = false;
   let fetched = Date.now(); // the real age of the forecast, even when it comes from the cache
   let hit = null;
@@ -151,7 +152,10 @@ export async function forecast(segments, { force = false } = {}) {
   const align = (p) => {
     const idx = new Map(p.hourly.time.map((t, j) => [t, j]));
     const pick = (arr) => baseTimes.map((t) => { const j = idx.get(t); return j == null ? null : arr[j]; });
+    const road = roadTemps(p.hourly);
     return {
+      road: pick(road),
+      ice: pick(iceChance(p.hourly, road)),
       air: pick(p.hourly.temperature_2m),
       soil: pick(p.hourly.soil_temperature_0cm),
       dew: pick(p.hourly.dew_point_2m),

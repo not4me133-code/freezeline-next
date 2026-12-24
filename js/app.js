@@ -1,10 +1,11 @@
-import { scoreHour, HIGH, ELEVATED, UNKNOWN, cToF } from './risk.js';
+import { scoreHour, surfaceAt, LIKELY, HIGH, ELEVATED, UNKNOWN, cToF } from './risk.js';
 import { suggest, searchAddress, locate, route, forecast, reverse, detectBridges, fetchNwsAlerts } from './live.js';
 import { isBridgeName } from './geo.js';
 import { alertWhen } from './alerts.js';
 import { createMap, mixHex as mix } from './map.js';
 import { createRide } from './ride.js';
 import { sunHeight } from './sun.js';
+import { roadSensors, plausible } from './sensors.js';
 
 const $ = (s) => document.querySelector(s);
 const PALETTE = { light: ['#1e8e3e', '#e8710a', '#d93025'], dark: ['#34a853', '#f29436', '#f2564a'] };
@@ -65,14 +66,21 @@ const PLAIN = {
   'Snow on frozen road': 'Snow on a frozen road',
   'Wet frozen road': 'Rain on a frozen road',
   'Wet, near freezing': 'Wet and near freezing',
+  'Snow, near freezing': 'Snow, road near freezing',
+  'Wet, above freezing': 'Wet but above freezing',
+  'Icy patches': 'Cold enough for icy patches',
   Refreeze: 'Melted snow refreezing',
   'Leftover snow or ice': 'Snow or ice from earlier',
   'Frost likely': 'Frost on the road',
   'Frozen but dry': 'Cold but dry',
+  'Damp and cold': 'Cold and damp',
   'Above freezing': 'Above freezing',
   'No data': 'No forecast',
 };
 const say = (r) => PLAIN[r.short] || r.short;
+// The learned chance of ice, to the nearest 5%. In the final test, hours given about 35% had ice 34% of the time.
+// Freezing rain is always red, whatever the network says, so it gets words instead of a number.
+const pct = (r) => (r.chance == null || (r.level === HIGH && r.chance < LIKELY) ? null : r.chance < 0.05 ? 'Under 5%' : `${r.level === 0 ? 5 * Math.floor(r.chance * 20) : Math.min(r.level === 1 ? 35 : 95, Math.round(r.chance * 20) * 5)}%`);
 // What this stretch's own forecast says around the time you reach it.
 const SNOWY = new Set([71, 73, 75, 77, 85, 86]); const ICY = new Set([56, 57, 66, 67]);
 const kindOf = (code) => (ICY.has(code) ? 'Freezing rain' : SNOWY.has(code) ? 'Snow' : 'Rain');
@@ -80,11 +88,11 @@ function roadFacts(d, seg, i, lvl) {
   const P = d.points[seg.point]; const last = d.hours.length - 1;
   const at = Math.min(i + (seg.off || 0), last);
   const lv = (h) => scoreHour(P, h).level;
-  const surf = (h) => Math.min(P.air[h], P.soil[h]);
-  let wet = -1; // last hour with rain or snow, up to a day back
-  for (let h = at; h >= Math.max(0, at - 24); h--) if ((P.precip[h] || 0) >= 0.1) { wet = h; break; }
+  const surf = (h) => surfaceAt(P, h);
+  let wet = -1; let back = 24; // last hour with rain or snow, up to a day back; snow can still be lying there after three
+  for (let h = at; h >= Math.max(0, at - 71); h--) if ((P.precip[h] || 0) >= 0.1 && (h >= at - 24 || (lvl && SNOWY.has(P.code[h])))) { wet = h; if (h < at - 24) back = 71; break; }
   let wetStart = wet;
-  while (wetStart > 0 && wetStart > at - 24 && (P.precip[wetStart - 1] || 0) >= 0.1) wetStart--;
+  while (wetStart > 0 && wetStart > at - back && (P.precip[wetStart - 1] || 0) >= 0.1) wetStart--;
   const runs = []; // what fell, oldest first: rain, then freezing rain, then snow are separate
   for (let h = wetStart; wet >= 0 && h <= wet; h++) {
     const k = kindOf(P.code[h]); const r = runs.at(-1);
@@ -93,20 +101,21 @@ function roadFacts(d, seg, i, lvl) {
   let froze = -1; // when the road dropped below 32°F, if it did in the last day
   for (let h = at; h > Math.max(0, at - 24); h--) if (surf(h) <= 0 && surf(h - 1) > 0) { froze = h; break; }
   let clears = -1;
-  if (lvl) for (let h = at + 1; h <= last; h++) if (lv(h) < lvl) { clears = h; break; }
-  return { at, wet, kind: wet < 0 ? null : kindOf(P.code[wet]), runs: runs.slice(-2), froze, clears, after: clears >= 0 ? lv(clears) : null, surface: surf(at) };
+  if (lvl) for (let h = at + 1; h <= last; h++) { const x = lv(h); if (x >= 0 && x < lvl) { clears = h; break; } }
+  return { at, wet, kind: wet < 0 ? null : kindOf(P.code[wet]), runs: runs.slice(-2), froze, clears, after: clears >= 0 ? lv(clears) : null, surface: surf(at), short: scoreHour(P, at).short, chance: pct(scoreHour(P, at)) };
 }
 const hr = (d, h) => clock(d.hours[h]);
-// A time on any day but today says which day: "Thu 9 PM".
+// A time on any day but today says which day: "Thu 9 PM". So does today, once you're looking at tomorrow:
+// next to "Leave Fri 6 AM", a bare "7 PM" would read as Friday.
 const when = (d, h) => {
-  const ref = d.hours[d.windowStart];
-  return d.hours[h].slice(0, 10) === ref.slice(0, 10) ? hr(d, h) : `${day(d.hours[h]).slice(0, 3)} ${hr(d, h)}`;
+  const date = (x) => d.hours[x]?.slice(0, 10); const today = date(d.windowStart);
+  return date(h) === today && (date(state.hour) || today) === today ? hr(d, h) : `${day(d.hours[h]).slice(0, 3)} ${hr(d, h)}`;
 };
 // The tapped road's own timeline: what happened, in order, with your pass at its real time.
 function detailHTML(d, seg, i, lvl) {
   if (lvl < 0) return '<p class="rd-line">No forecast data for this hour. Check your state 511 report.</p>';
   const f = roadFacts(d, seg, i, lvl);
-  if (!lvl) return `<p class="rd-line">You pass at ${when(d, f.at)} · road <b>${degF(f.surface)}</b>, ${f.surface > 0 ? 'above freezing' : 'cold but dry'}</p>`;
+  if (!lvl) return `<p class="rd-line">You pass at ${when(d, f.at)} · road <b>${degF(f.surface)}</b>, ${f.surface > 0 ? 'above freezing' : f.short === 'Damp and cold' ? 'cold and damp' : 'cold but dry'}${f.chance ? `. Chance of ice: <b>${lower1(f.chance)}</b>` : ''}</p>`;
   const dayOf = (h) => d.hours[h].slice(0, 10);
   const tag = (h, label) => (dayOf(h) === dayOf(f.at) ? label : `${day(d.hours[h]).split(' ')[0]} ${label}`); // "Fri 11 PM"
   const ev = []; // [hour, order when tied, class, text]
@@ -117,8 +126,8 @@ function detailHTML(d, seg, i, lvl) {
     ev.push([r.start, 1, '', text]);
   }
   const falling = f.wet === f.at ? `${{ Snow: 'snowing', Rain: 'raining', 'Freezing rain': 'freezing rain' }[f.kind]}, ` : '';
-  ev.push([f.at, 2, `you t${lvl}`, `You pass · road ${degF(f.surface)}, ${falling}${lvl === HIGH ? 'icy' : 'slick spots'}`]);
-  if (f.clears >= 0) ev.push([f.clears, 3, 'end', f.after === 0 ? 'Ice risk ends' : 'Ice eases, still watch for ice']);
+  ev.push([f.at, 2, `you t${lvl}`, `You pass · road ${degF(f.surface)}, ${falling}${f.chance ? `${lower1(f.chance)} chance of ice` : lvl === HIGH ? 'icy' : 'slick spots'}`]);
+  if (f.clears >= 0) ev.push([f.clears, 3, 'end', f.after === 0 ? 'Drops to low risk' : 'Ice eases, still watch for ice']);
   else ev.push([Infinity, 3, 'end', lvl === HIGH ? 'Still icy when the forecast ends' : 'Still slick when the forecast ends']);
   ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
   const labels = ev.map(([h]) => (h === Infinity ? 'Later' : tag(h, hr(d, h))));
@@ -182,18 +191,23 @@ if (!window.maplibregl) {
 function sheet0(mode) { $('#sheet').dataset.mode = mode; }
 const mapView = createMap('map', {
   theme: theme(),
+  still: reduceMotion,
+  onFreeze: (s) => lineStatus(s),
   onSegmentClick: (seg) => selectRoad(seg.road),
+  onSensorClick: (k) => { const s = state.live.sensors[k]; return `<b>Road sensor: ${Math.round(s.f)}°F</b><br>${sensorLine(s)}`; },
   tooltip: (seg) => {
     const r = score(ds(), seg, state.hour);
-    return `<b>${seg.road}</b><br><span class="${lvlCls(r.level)}">${lvlWord(r.level)}</span>${r.surface == null ? '' : ` · road ${degF(r.surface)}`}<br>${say(r)}`;
+    return `<b>${seg.road}</b><br><span class="${lvlCls(r.level)}">${lvlWord(r.level)}${pct(r) ? `, ${lower1(pct(r))} chance` : ''}</span>${r.surface == null ? '' : ` · road ${degF(r.surface)}`}<br>${say(r)}`;
   },
 });
 window.__freezeline = { map: mapView.map, state }; // for debugging in the console
+mapView.freeze.setInset(() => (state.live ? padding() : { top: 0, left: 0, right: 0, bottom: desktop.matches ? 0 : Math.round($('#sheet').getBoundingClientRect().height) }));
 let drawnSegs = [];
 
 // A new route (or switching drivers / plow crews) draws itself in and the camera glides to it.
 // Re-drawing the same route (theme switch, refresh) stays put.
 let drawnKey = '';
+let onGlobe = false;
 function draw() {
   const d = ds();
   drawnSegs = d ? activeSegments(d) : [];
@@ -202,12 +216,13 @@ function draw() {
   const key = drawnSegs.length ? `${state.view}|${drawnSegs[0].coords[0]}|${drawnSegs.at(-1).coords.at(-1)}|${drawnSegs.length}` : '';
   const isNew = key && key !== drawnKey;
   const first = !drawnKey;
+  const dive = first && onGlobe && !reduceMotion; onGlobe = false; // from the home screen's globe down to the road
   drawnKey = key;
   waveId++; waving = false;
-  if (isNew && !reduceMotion && state.view === 'commute') iceWave(first ? 1400 : 1100);
-  if (!(quietDraw && !isNew)) fit(undefined, isNew && !first);
-  if (isNew && !reduceMotion) mapView.reveal(first ? 1400 : 1100);
-  if (isNew) { growBars(); rowsEnter = true; if (!reduceMotion) settle(first ? 3000 : 2700); }
+  if (isNew && !reduceMotion && state.view === 'commute') iceWave(dive ? 2600 : first ? 1400 : 1100);
+  if (!(quietDraw && !isNew)) fit(undefined, isNew && (!first || dive), dive ? 160 : 0); // a dive waits for the new panel to be drawn
+  if (isNew && !reduceMotion) mapView.reveal(dive ? 2700 : first ? 1400 : 1100);
+  if (isNew) { growBars(); rowsEnter = true; if (!reduceMotion) settle(dive ? 4300 : first ? 3000 : 2700); }
 }
 // The entrance is only decoration. If the phone is too slow to play it, show the finished chart and route anyway.
 function settle(ms) {
@@ -261,9 +276,9 @@ function padding() {
   return { top, left: 44, right: 76, bottom: sheetH + 20 }; // clear of the round map buttons
 }
 
-function fit(onlyRoad, animate = false) {
+function fit(onlyRoad, animate = false, wait = 0) {
   const pick = drawnSegs.filter((s) => !onlyRoad || s.road === onlyRoad);
-  setTimeout(() => mapView.fit(pick, padding(), animate && !reduceMotion), 0);
+  setTimeout(() => mapView.fit(pick, padding(), animate && !reduceMotion), wait);
 }
 
 /* ---------- render ---------- */
@@ -277,10 +292,10 @@ function render() {
   renderLegs(d);
 
   if (!state.playing && !waving) paintTo(drawnSegs.map((s) => lvlColor(score(d, s, i).level)));
-  if (!state.playing) placePlayhead(i, true);
+  if (!state.playing) { placePlayhead(i, true); mapView.freeze.setTime(d.times[i]); }
   [...$('#bars').children].forEach((b, k) => b.classList.toggle('on', k === i - d.windowStart));
   if (state.view === 'commute') renderDrive(d, i); else renderPlow(d, i);
-  animateRows();
+  animateRows(); sensorsNow();
   syncSheetHeight();
 }
 
@@ -308,7 +323,7 @@ function pickLeg(leg) {
   // First time: assume a few hours there, then you slide it to the real time.
   if (leg && state.backHr == null) state.backHr = Math.min(d.windowEnd, state.out + driveHours(d) + 3);
   state.hour = leg ? state.backHr : state.out;
-  buildBars(); draw(); render();
+  buildBars(); draw(); render(); renderSensors();
 }
 document.querySelectorAll('.leg').forEach((b) => b.addEventListener('click', () => pickLeg(+b.dataset.leg)));
 
@@ -352,6 +367,7 @@ function paintAt(t) {
   cancelAnimationFrame(tweenRaf);
   shown = drawnSegs.map((s) => mix(lvlColor(score(d, s, h).level), lvlColor(score(d, s, next).level), f * f * (3 - 2 * f)));
   mapView.paint(shown, state.road);
+  mapView.freeze.setTime(d.times[h] + f * 3600, false);
 }
 // Jumping to another hour: the road fades to its new colors instead of snapping.
 let shown = null; let tweenRaf = 0;
@@ -433,7 +449,7 @@ function renderDrive(d, i) {
     for (let h = i + 1; h <= b && high < 0; h++) { const lv = worst(d, rt(d), h); if (lv > 0 && risk < 0) risk = h; if (lv === HIGH) high = h; }
     const ice = high < 0 ? null : driveSummary(d, high);
     setVerdict(0, risk < 0 ? title : `Low risk until ${when(d, risk)}`,
-      risk < 0 ? `No ice in this forecast · ${arrival(d, i)}`
+      risk < 0 ? `Low for this whole forecast · ${arrival(d, i)}`
         : high < 0 ? 'Then watch for slick spots'
           : `${risk < high ? `Ice likely from <b>${when(d, high)}</b>` : 'Then ice likely'}${ice.where ? `, ${lower1(ice.where)}` : ' the whole way'}`);
     setReco(null, '');
@@ -479,19 +495,19 @@ function renderRoads(d, i, segs, scores) {
     const rs = run.idx.map((k) => scores[k]);
     const hasKnown = rs.some((r) => r.level >= 0);
     const lvl = hasKnown ? Math.max(...rs.map((r) => r.level)) : UNKNOWN;
-    const at = run.idx.find((k) => scores[k].level === lvl);
+    const at = run.idx.filter((k) => scores[k].level === lvl).reduce((x, k) => ((scores[k].chance ?? 0) > (scores[x].chance ?? 0) ? k : x)); // the worst stretch speaks for the road
     const r = scores[at];
     const miles = run.idx.reduce((x, k) => x + segs[k].miles, 0);
     const hit = run.idx.filter((k) => scores[k].level === lvl).reduce((x, k) => x + segs[k].miles, 0);
     const span = `${mi(lvl !== 0 ? hit : miles)} mi`; // icy or missing roads: just those miles
-    const sub = lvl < 0 ? `No forecast data · ${span}` : lvl ? `${say(r)} · ${span}` : `No ice expected · ${span}`;
+    const sub = `${lvl < 0 ? 'No forecast data' : say(r)} · ${span}`;
     // The tapped road (first stretch with that name) explains itself.
     let why = '';
     if (state.road === run.name && !opened) {
       opened = true;
       why = `<div class="row-more">${detailHTML(d, segs[at], i, lvl)}</div>`;
     }
-    return rowHTML(run.name, lvl, sub, `<span class="${lvlCls(lvl)}">${lvlShort(lvl)}</span>`, null, why);
+    return rowHTML(run.name, lvl, sub, `<span class="${lvlCls(lvl)}">${lvl >= 0 && pct(r) ? `${pct(r)}<small>chance</small>` : lvlShort(lvl)}</span>`, null, why);
   });
   html.splice(at, 0, more);
   $('#rows').innerHTML = html.join('');
@@ -543,15 +559,15 @@ function renderPlow(d, i) {
     setVerdict(UNKNOWN, 'Forecast data incomplete', 'Some roads have no forecast data. Check your state 511 report.', 'i-plow');
     setReco('warn', 'Some roads can’t be ranked without a full forecast.');
   } else {
-    setVerdict(0, 'No roads reach ice risk', 'Forecasts update every hour. Check back tonight.', 'i-plow');
+    setVerdict(0, 'No roads likely to ice over', 'Forecasts update every hour. Check back tonight.', 'i-plow');
     setReco(null, '');
   }
-  $('#list-title').innerHTML = `Treatment order · ${icing.length} of ${ranked.length} roads ice over${d.bridgesFailed ? '<small>Couldn’t check for bridges right now</small>' : ''}`;
+  $('#list-title').innerHTML = `Treatment order · ${icing.length} of ${ranked.length} roads likely to ice over${d.bridgesFailed ? '<small>Couldn’t check for bridges right now</small>' : ''}`;
   $('#rows').innerHTML = ranked.map((r, n) => {
     const levels = r.k.segments.map((s) => scoreAt(d, s, i).level);
     const now = levels.some((l) => l >= 0) ? Math.max(...levels) : UNKNOWN;
     const preHr = r.first - 2;
-    const sub = r.first < 0 ? (r.missing ? 'No forecast data' : 'No ice risk in this forecast')
+    const sub = r.first < 0 ? (r.missing ? 'No forecast data' : 'Ice not likely in this forecast')
       : preHr <= d.windowStart ? `Treat now · ${icesAt(r)}`
         : `Treat by ${when(d, preHr)} · ${icesAt(r)}`;
     const name = `<span class="order">${n + 1}</span>${r.k.name}${bridgeTag(r.k)}`;
@@ -667,7 +683,7 @@ function play(until, onDone, msPerHour = 650) {
   $('#play').innerHTML = icon('i-pause');
   $('#play').setAttribute('aria-label', 'Pause');
   if (reduceMotion) { // step hour by hour, no blending
-    state.playing = setInterval(() => { if (state.hour >= end) { stop(); onDone?.(); } else setHour(state.hour + 1); }, msPerHour * 1.4);
+    state.playing = setInterval(() => { if (state.hour >= end) { stop(); onDone?.(); } else { setHour(state.hour + 1); paintAt(state.hour); placePlayhead(state.hour, false); } }, msPerHour * 1.4);
     return;
   }
   let t = state.hour;
@@ -691,6 +707,15 @@ $('#rows').addEventListener('click', (e) => {
   if (btn?.id === 'fold') { state.showLow = !state.showLow; render(); $('#fold').focus({ preventScroll: true }); return; }
   if (btn) selectRoad(decodeURIComponent(btn.dataset.road));
 });
+// The freeze line can be switched off, and the choice sticks.
+function setLine(on) { mapView.freeze.setOn(on); $('#line').setAttribute('aria-pressed', String(on)); }
+$('#line').addEventListener('click', () => {
+  const on = !mapView.freeze.on; setLine(on);
+  try { localStorage.setItem('fl:line', on ? '1' : '0'); } catch {}
+  toast(on && !mapView.freeze.grid && lineSaid === 'error' ? "The freeze line isn't loading right now. It will show when it does." : on ? 'The blue line is where roads hit 32°F. Slide the time and it moves.' : 'Freeze line hidden.');
+});
+const lineWanted = () => { try { return localStorage.getItem('fl:line') !== '0'; } catch { return true; } };
+setLine(lineWanted());
 $('#recenter').addEventListener('click', () => { state.road = null; render(); fit(undefined, true); });
 
 // Bottom sheet: tap or drag the grip.
@@ -805,7 +830,7 @@ document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('clic
 $('#reco-btn').addEventListener('click', () => { stop(); setHour(+$('#reco-btn').dataset.jump); });
 $('#empty-search').addEventListener('click', openTrip);
 function openLive(shared) {
-  state.road = null; state.ranked = null; state.leg = 0; state.backHr = null; state.showLow = false; state.alertsOpen = false;
+  state.road = null; state.ranked = null; state.leg = 0; state.backHr = null; state.showLow = false; state.alertsOpen = false; state.allSensors = false; stopLine(); setLine(lineWanted());
   state.out = state.hour;
   if (shared) applyTimes(shared);
   fillTrip(state.live.ends);
@@ -1023,6 +1048,38 @@ async function findBridges(live) {
   state.ranked = null;
   if (state.view === 'plow') { draw(); render(); }
 }
+// What road sensors along this drive are reading right now, next to what the forecast said for the same spot.
+const mileOf = (d, s) => (state.leg ? d.route.miles - s.mile : s.mile); // on the way back the miles count from the other end
+const sensorLine = (s) => [s.say, `mile ${Math.round(mileOf(state.live, s))}`, ago(s.at)].filter(Boolean).join(' · ');
+async function findSensors(live) {
+  let list = [];
+  try { list = await roadSensors(live.route.segments); } catch { if (live.sensors) return; }
+  if (state.live !== live) return;
+  live.sensors = list.filter((s) => plausible(s, live.points[live.route.segments[s.seg].point].air[live.windowStart]));
+  renderSensors();
+}
+// They are readings from now, so they leave the map when you look at another hour.
+let sensorsShown = null;
+function sensorsNow() {
+  const d = state.live; const list = d && state.view === 'commute' && state.hour === d.windowStart ? d.sensors || null : null;
+  if (list === sensorsShown) return;
+  sensorsShown = list; mapView.setSensors(list || []);
+}
+function renderSensors() {
+  const d = state.live; const list = (state.view === 'commute' && d?.sensors) || [];
+  sensorsNow();
+  $('#sensors').hidden = !list.length;
+  if (!list.length) return;
+  const cold = list.filter((s) => s.f <= 32).length; const ice = list.filter((s) => s.key === 'ice').length;
+  $('#sensors-sum').textContent = `${list.length === 1 ? '1 sensor' : `${list.length} sensors`} in the pavement on this drive. ${ice ? `${ice} report${ice === 1 ? 's' : ''} ice or snow now.` : cold ? `${cold} read${cold === 1 ? 's' : ''} below freezing now.` : 'All read above freezing now.'}`;
+  const seen = state.allSensors ? list : [...list].sort((a, b) => (b.key === 'ice') - (a.key === 'ice') || a.f - b.f).slice(0, 4).sort((a, b) => a.mile - b.mile);
+  const rows = state.leg ? [...seen].reverse() : seen;
+  $('#sensor-list').innerHTML = rows.map((s) => {
+    const seg = d.route.segments[s.seg]; const guess = surfaceAt(d.points[seg.point], d.windowStart);
+    return `<li><span class="plate ${s.key === 'ice' ? 'ice' : s.f <= 32.5 && s.key === 'wet' ? 'cold' : ''}">${Math.round(s.f)}°</span><span><span class="row-name">${esc(shortRoad(seg.road))}</span><span class="row-sub">${sensorLine(s)}</span></span><span class="sensor-guess">${guess == null ? '' : `We said<b>${degF(guess)}</b>`}</span></li>`;
+  }).join('') + (list.length > 4 ? `<li><button type="button" class="text-btn" id="sensors-more">${state.allSensors ? 'Show fewer' : `Show all ${list.length}`}</button></li>` : '');
+}
+$('#sensors').addEventListener('click', (e) => { if (!e.target.closest('#sensors-more')) return; state.allSensors = !state.allSensors; renderSensors(); $('#sensors-more').focus({ preventScroll: true }); });
 async function loadTrip(a, b, onStep, { remember = true } = {}) {
   onStep?.('Finding the route…');
   const r = await route(a, b);
@@ -1042,7 +1099,7 @@ async function loadTrip(a, b, onStep, { remember = true } = {}) {
     try { localStorage.setItem('fl:trip', JSON.stringify({ a: place(a), b: place(b) })); } catch {}
     if (location.hash.includes('a=')) history.replaceState(null, '', location.pathname + location.search); // your own drive replaces a shared one
   }
-  findBridges(live);
+  findBridges(live); findSensors(live);
   fetchNwsAlerts(segs).then((alerts) => {
     if (state.live !== live) return;
     live.nwsAlerts = alerts;
@@ -1061,6 +1118,7 @@ async function updateLive(force) {
     const atNow = state.hour === L.windowStart;
     const iso = L.hours[state.hour];
     Object.assign(L, windowOf(w), { fetched: w.fetched, failed: w.old, back: null });
+    findSensors(L); mapView.freeze.reload();
     const find = (t) => { const k = L.hours.indexOf(t); return k >= L.windowStart && k <= L.windowEnd ? k : L.windowStart; };
     state.out = find(outIso); if (backIso) state.backHr = find(backIso);
     if (!state.playing) {
@@ -1094,7 +1152,7 @@ setInterval(() => {
   const L = state.live;
   if (L?.bridgesFailed && !L.bridgesBusy && !document.hidden && Date.now() - L.bridgesTried > BRIDGE_RETRY_MS) findBridges(L);
 }, 60 * 1000);
-setInterval(() => { if (state.live && !document.hidden && isStale(state.live)) updateLive(); else showFresh(); }, 60 * 1000);
+setInterval(() => { if (state.live && !document.hidden && isStale(state.live)) updateLive(); else { showFresh(); if (state.live?.sensors && !document.hidden && !$('#sensors').contains(document.activeElement)) renderSensors(); } }, 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.live && isStale(state.live)) updateLive(); });
 
 $('#trip').addEventListener('submit', async (e) => {
@@ -1257,6 +1315,7 @@ function ride() {
     segs, levels: scores.map((v) => v.level), cover: () => $('.ride-card').offsetHeight + 20,
     sky: (f, k) => {
       const t = hourAt(f); const h = Math.floor(t); const P = d.points[segs[k].point];
+      mapView.freeze.setTime(d.times[h] + (t - h) * 3600, false);
       return { code: P.code[h] ?? 0, precip: P.precip[h] ?? 0, sun: sunHeight(d.times[h] + (t - h) * 3600, segs[k].mid[0], segs[k].mid[1]) };
     },
     onPlay: (on) => { $('#ride-play').innerHTML = icon(on ? 'i-pause' : 'i-play'); $('#ride-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); },
@@ -1295,21 +1354,68 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') rideView.close(); }
 
 $('#about-link').addEventListener('click', (e) => { e.preventDefault(); $('#about').showModal(); $('#about').scrollTop = 0; });
 $('#privacy-link').addEventListener('click', (e) => { e.preventDefault(); $('#about').showModal(); $('#safety').scrollIntoView({ block: 'start' }); });
+const drivesKept = () => { try { return Object.keys(localStorage).filter((k) => /^fl:(trip|saved|grids|wx|route|bridges)/.test(k)); } catch { return []; } };
 function syncForget() {
-  let has = false; try { has = !!localStorage.getItem('fl:trip') || savedDrives().length > 0; } catch {}
+  const has = drivesKept().length > 0;
   $('#forget').disabled = !has;
   $('#forget').textContent = has ? 'Forget my drives' : 'No drives saved on this device';
 }
 $('#about').addEventListener('toggle', syncForget);
-$('#forget').addEventListener('click', () => { try { localStorage.removeItem('fl:trip'); localStorage.removeItem('fl:saved'); } catch {} syncForget(); syncSaved(); });
+$('#forget').addEventListener('click', () => { drivesKept().forEach((k) => localStorage.removeItem(k)); syncForget(); syncSaved(); });
 
 /* ---------- no drive yet: a map of the country, or of where you are if you already allowed location ---------- */
 function startEmpty() {
   const map = mapView.map;
-  map.jumpTo({ center: [-96, 38.5], zoom: desktop.matches ? 3.6 : 2.6 });
-  navigator.permissions?.query({ name: 'geolocation' }).then((p) => (p.state === 'granted' ? myLocation() : null))
-    .then((f) => { if (f && !state.live) map.easeTo({ center: [f.lon, f.lat], zoom: 10, duration: reduceMotion ? 0 : 1100 }); }).catch(() => {});
+  // North America in the part of the screen the panel leaves free. The globe turns to face you, once; the line loads while it does.
+  const wide = desktop.matches; const zoom = wide ? 3.5 : 2.45; const perDeg = (512 * 2 ** zoom) / 360;
+  const home = wide ? { center: [-97 - 200 / perDeg, 34], zoom, pitch: 30 }
+    : { center: [-97, 42 - (($('#sheet').getBoundingClientRect().height || 360) / 2) / perDeg], zoom, pitch: 0 };
+  onGlobe = true; mapView.useGlobe();
+  map.jumpTo(reduceMotion ? home : { ...home, center: [home.center[0] - 40, home.center[1] - 10], zoom: zoom - 0.7 });
+  if (!reduceMotion) map.easeTo({ ...home, duration: 2600, easing: (x) => 1 - Math.pow(1 - x, 4) });
+  startLine();
 }
+
+// The live freeze line over the whole map: plays the next 36 hours once, then it's yours to slide.
+const LINE_HOURS = 36; let lineRaf = 0; let lineBusy = false;
+const lineBase = () => Math.floor(Date.now() / 3600000) * 3600;
+function showLineAt(h, glide = true) {
+  const t = lineBase() + h * 3600; mapView.freeze.setTime(t, glide);
+  const dt = new Date(t * 1000); const name = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric' }).format(dt).replace(',', '');
+  $('#line-when').textContent = h < 0.5 ? 'Right now' : name;
+  $('#line-range').value = h; $('#line-range').setAttribute('aria-valuetext', h < 0.5 ? 'Right now' : name);
+}
+// The player only works once there is a line to play.
+let lineSaid;
+function lineStatus(s = lineSaid) {
+  lineSaid = s;
+  const box = $('.line-box'); const have = !!mapView?.freeze.grid; const here = have && mapView.freeze.here;
+  box.dataset.ready = String(have);
+  const say = here ? 'Blue is where roads are below 32°F'
+    : have ? (s === 'error' ? 'No line for this part of the map yet. Trying again soon.' : 'Loading the line for this part of the map…')
+      : s === 'error' ? "The live freeze line isn't loading. Trying again soon." : 'Loading the live freeze line…';
+  if ($('#line-note').textContent !== say) $('#line-note').textContent = say; // read aloud only when it changes
+  $('#line-play').disabled = $('#line-range').disabled = !have;
+}
+function stopLine() { cancelAnimationFrame(lineRaf); lineBusy = false; $('#line-play').innerHTML = icon('i-play'); $('#line-play').setAttribute('aria-label', 'Play the next 36 hours'); }
+function playLine() {
+  let h = +$('#line-range').value; if (h >= LINE_HOURS - 0.1) h = 0;
+  let last = performance.now(); lineBusy = true; $('#line-play').innerHTML = icon('i-pause'); $('#line-play').setAttribute('aria-label', 'Pause');
+  const step = (now) => { h = Math.min(LINE_HOURS, h + (now - last) / 420); last = now; showLineAt(h, false); if (h >= LINE_HOURS) { stopLine(); return; } lineRaf = requestAnimationFrame(step); };
+  lineRaf = requestAnimationFrame(step);
+}
+function startLine() {
+  setLine(true); showLineAt(0, false); // the home screen is the line, even if it's off for drives
+  lineStatus();
+  if (reduceMotion) return;
+  const wait = setInterval(() => { if (state.live) { clearInterval(wait); return; } if (mapView.freeze.grid) { clearInterval(wait); setTimeout(() => { if (!state.live && !lineBusy && +$('#line-range').value === 0) playLine(); }, 900); } }, 300);
+}
+$('#line-play').addEventListener('click', () => (lineBusy ? stopLine() : playLine()));
+$('#line-range').addEventListener('keydown', (e) => { // arrows move a whole hour
+  const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!by) return;
+  e.preventDefault(); stopLine(); showLineAt(Math.max(0, Math.min(LINE_HOURS, Math.round(+$('#line-range').value) + by)));
+});
+$('#line-range').addEventListener('input', (e) => { stopLine(); showLineAt(+e.target.value); });
 
 let quietDraw = false;
 function refresh({ quiet = false } = {}) {
@@ -1319,7 +1425,7 @@ function refresh({ quiet = false } = {}) {
   note();
   renderNwsAlert();
   $('#empty').hidden = !!d;
-  syncSaved();
+  syncSaved(); renderSensors();
   if (!d) { sheet.dataset.mode = 'empty'; setSheet(false); drawnSegs = []; drawnKey = ''; mapView.setRoute([], false); return; }
   delete sheet.dataset.mode;
   state.ranked = null;
@@ -1366,7 +1472,7 @@ async function boot() {
   const shared = sharedDrive();
   const drive = shared || (saved?.a && saved?.b ? saved : null);
   syncZoom();
-  if (!drive) { await mapView.ready; startEmpty(); refresh(); return; }
+  if (!drive) { mapView.useGlobe(); await mapView.ready; refresh(); startEmpty(); return; }
   // A drive someone sent you, or your last one, with the forecast as it is now. A sent drive never replaces your own.
   // The forecast loads while the map does, not after it.
   sheet.dataset.mode = 'loading';
@@ -1378,7 +1484,7 @@ async function boot() {
   try {
     await Promise.all([loadTrip(drive.a, drive.b, null, { remember: !shared }), mapView.ready]);
     openLive(shared);
-  } catch (err) { startEmpty(); refresh(); toast(err.message); }
+  } catch (err) { refresh(); startEmpty(); toast(err.message); }
 }
 addEventListener('hashchange', () => { if (sharedDrive()) location.reload(); });
 boot().catch((e) => setVerdict(UNKNOWN, 'Couldn’t load the map', e.message));
