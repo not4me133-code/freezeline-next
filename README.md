@@ -10,7 +10,8 @@ Icy pavement alone is linked to **151,944 crashes, 38,770 injuries, and 559 deat
 
 - **Drivers:** type where you're going. FreezeLine splits the route into short pieces, pulls the hourly forecast for each one, and colors the route green, orange or red. The ice chart shows the whole drive at once: across is the hour you leave, down is the road from start to finish.
 - **Round trip:** add a time to drive back and it checks the way home too.
-- **Drive it, share it, save it:** ride along your route, send someone a link that opens it with a fresh forecast, or keep it on your device.
+- **Drive it in 3D:** the map tilts behind a car and plays the drive you picked, with the forecast light, snow, road temperature and ice for the minute you would be at each spot.
+- **Share it, save it:** send someone a link that opens it with a fresh forecast, or keep it on your device.
 - **Plow crews:** major roads ranked by the hour they're first likely to ice, with a pre-treat-by time. Bridges come first when times tie, because bridge decks freeze before the roads around them.
 
 ## How the risk is scored

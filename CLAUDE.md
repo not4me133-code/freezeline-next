@@ -5,7 +5,7 @@ Static web app (no build step, no backend) that forecasts black-ice risk along a
 ## Data (all free, no keys)
 - Place picker: Esri World Geocoding `suggest` as you type (geocode.arcgis.com, no key, CORS allowed; towns, addresses, landmarks, businesses; biased to the other place / your location; debounced, stale requests aborted). Coordinates come from `findAddressCandidates` with the magicKey only for the picked place. If Esri fails: Open-Meteo towns as you type plus a Nominatim search row (only when the user asks, max 1 request/second; its policy forbids search-as-you-type). Photon blocks requests from vercel.app sites, so it is not used. Never guess a place: the user picks from the list.
 - OSRM demo server (router.project-osrm.org): route geometry + road names. Max 1 req/s, cache results.
-- Open-Meteo forecast (`past_days=1&forecast_days=3&timezone=auto&timeformat=unixtime`): guarantees a full 36 hours ahead at any clock hour; every point is reindexed by UTC unix timestamp onto point 0's timeline so routes crossing timezone boundaries stay aligned.
+- Open-Meteo forecast (`past_days=1&forecast_days=4&timezone=auto&timeformat=unixtime`): 36 hours of leave times plus the drive itself; hours past the end are "no data", never the last hour repeated; one point about every 12 miles (10 to 24); every point is reindexed by UTC unix timestamp onto point 0's timeline so routes crossing timezone boundaries stay aligned.
 - Bridge detection: instant road-name check (`isBridgeName` in `js/geo.js`) enriched asynchronously via OSM Overpass (`way["bridge"="yes"]`, cached in `localStorage`, non-blocking fallback).
 - NWS active winter alerts (US only, `api.weather.gov/alerts/active?point=...`, non-blocking banner inside the forecast sheet).
 - Every network call: 8s timeout (5s for optional enrichments); on failure show a plain error message or fall back gracefully.
@@ -42,3 +42,11 @@ On screen, reasons are in plain words (PLAIN in js/app.js, keyed by risk.js `sho
 - Saved drives: localStorage fl:saved, max 6.
 - Live only. The user removed the Buffalo replay, storm story, intro and every demo on Dec 23, 2026 ("no app has replays"). Do not bring them back. The storm data is only a test fixture.
 - A new drive draws gray, then its ice shows along it (iceWave).
+
+## Polish and 3D drive, Dec 23, 2026
+- "Drive it in 3D" (js/ride.js): the map tilts behind a car. Sun height (js/sun.js), snow or rain, road temperature and ice all come from this drive's forecast for the minute you'd be there. Slower on ice. Slide the bar to any spot. It is a preview of the forecast, not a replay. With reduced motion it opens paused with no falling snow.
+- One base map (OpenFreeMap liberty), recolored in js/map.js: `setTone(0..1)` goes day to night. Themes are the two ends. Colors go in before the map loads, so nothing flashes. Route colors use feature-state; keep line-width expressions reading feature-state or MapLibre 5.6 throws.
+- Privacy: "Your location" is named by town only (`reverse()`, `town()`), on screen and in shared links. Never a street.
+- Advice names the nearest leave time with low risk the whole way; if there is none, the nearest without likely ice.
+- No signal: sw.js opens the app (network first), forecast() falls back to the last forecast up to 12 hours old with its real age. The service worker is off on localhost.
+- Saved routes are pruned to 6 so storage never fills and saving a drive never fails silently.

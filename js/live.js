@@ -4,8 +4,11 @@ import { isIceAlert, sortAlerts } from './alerts.js';
 
 const TIMEOUT_MS = 8000;
 const FORECAST_TIMEOUT_MS = 25000;
-const MAX_WEATHER_POINTS = 10;
 const FORECAST_CACHE_MS = 15 * 60 * 1000;
+const FORECAST_KEEP_MS = 12 * 60 * 60 * 1000; // an older forecast is kept only for when there's no signal, and shown with its real age
+const ROUTES_KEPT = 6;
+// One forecast about every 12 miles, so a long drive doesn't stretch one town's weather over 100 miles.
+const weatherPoints = (miles) => Math.max(10, Math.min(24, Math.round(miles / 12)));
 
 async function getJSON(url, what, timeoutMs = TIMEOUT_MS) {
   const ctrl = new AbortController();
@@ -15,7 +18,8 @@ async function getJSON(url, what, timeoutMs = TIMEOUT_MS) {
     if (!res.ok) throw new Error(`${what} answered ${res.status}`);
     return await res.json();
   } catch (e) {
-    if (e.name === 'AbortError') throw new Error(`${what} took too long to answer`);
+    if (e.name === 'AbortError') throw new Error(`${what} took too long to answer. Try again.`);
+    if (e instanceof TypeError) throw new Error(`Couldn’t reach the ${what.toLowerCase()}. Check your connection.`);
     throw e;
   } finally {
     clearTimeout(timer);
@@ -23,20 +27,36 @@ async function getJSON(url, what, timeoutMs = TIMEOUT_MS) {
 }
 
 export async function route(a, b) {
-  const key = `fl:route:v2:${a.lat.toFixed(4)},${a.lon.toFixed(4)}:${b.lat.toFixed(4)},${b.lon.toFixed(4)}`;
+  if (haversineMi([a.lat, a.lon], [b.lat, b.lon]) < 0.1) throw new Error('Those are the same place. Pick a different destination.');
+  const key = `fl:route:v3:${a.lat.toFixed(4)},${a.lon.toFixed(4)}:${b.lat.toFixed(4)},${b.lon.toFixed(4)}`;
   try { const hit = localStorage.getItem(key); if (hit) return JSON.parse(hit); } catch {}
-  const d = await getJSON(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&steps=true`, 'Route service');
+  const d = await getJSON(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&steps=true`, 'Route service')
+    .catch((e) => { throw / answered 400/.test(e.message) ? new Error('There’s no road between those places.') : e; }); // it answers 400 when it finds no way
   const r = d.routes?.[0];
-  if (!r) throw new Error('No driving route found between those places.');
+  if (!r) throw new Error('There’s no road between those places.');
   const coords = r.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
   const miles = r.distance / 1609.34;
-  const count = Math.max(12, Math.min(40, Math.round(miles / 0.4)));
+  const count = Math.max(12, Math.min(miles > 200 ? 60 : 40, Math.round(miles / 0.4)));
   const out = { miles, minutes: r.duration / 60, segments: chunkRoute(coords, r.legs.flatMap((l) => l.steps), count) };
+  // 5 decimals is about a yard. Full precision tripled the size and could fill the phone's storage for this site.
+  for (const s of out.segments) s.coords = s.coords.map(([lat, lon]) => [+lat.toFixed(5), +lon.toFixed(5)]);
+  pruneRoutes();
   try { localStorage.setItem(key, JSON.stringify(out)); } catch {}
   return out;
 }
 
+// Old routes used to pile up until saving a drive silently failed. Keep only a few.
+function pruneRoutes() {
+  try {
+    const keys = Object.keys(localStorage);
+    keys.filter((k) => /^fl:route:v[12]:|^fl:wx:v1:/.test(k)).forEach((k) => localStorage.removeItem(k));
+    keys.filter((k) => k.startsWith('fl:route:v3:')).slice(ROUTES_KEPT - 1).forEach((k) => localStorage.removeItem(k));
+    keys.filter((k) => k.startsWith('fl:bridges:')).slice(60).forEach((k) => localStorage.removeItem(k));
+  } catch {}
+}
+
 function sampleWeatherPoints(segments) {
+  const MAX_WEATHER_POINTS = weatherPoints(segments.reduce((x, s) => x + s.miles, 0));
   const unique = [];
   const seen = new Set();
   for (const s of segments) {
@@ -68,16 +88,16 @@ function pruneForecastCache() {
     const now = Date.now();
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
-      if (!k || !k.startsWith('fl:wx:v1:')) continue;
+      if (!k || !k.startsWith('fl:wx:v2:')) continue;
       const row = JSON.parse(localStorage.getItem(k) || 'null');
-      if (!row || now - row.ts > FORECAST_CACHE_MS) localStorage.removeItem(k);
+      if (!row || now - row.ts > FORECAST_KEEP_MS) localStorage.removeItem(k);
     }
   } catch {}
 }
 
 async function fetchWeatherRaw(pts) {
   const buildUrl = (batch) => `https://api.open-meteo.com/v1/forecast?latitude=${batch.map((p) => p[0]).join(',')}&longitude=${batch.map((p) => p[1]).join(',')}`
-    + '&hourly=temperature_2m,soil_temperature_0cm,dew_point_2m,precipitation,weather_code&past_days=1&forecast_days=3&timezone=auto&timeformat=unixtime';
+    + '&hourly=temperature_2m,soil_temperature_0cm,dew_point_2m,precipitation,weather_code&past_days=1&forecast_days=4&timezone=auto&timeformat=unixtime';
   const fetchOne = async (batch) => {
     const res = await getJSON(buildUrl(batch), 'Weather service', FORECAST_TIMEOUT_MS);
     return Array.isArray(res) ? res : [res];
@@ -98,17 +118,22 @@ async function fetchWeatherRaw(pts) {
 
 export async function forecast(segments, { force = false } = {}) {
   const pts = sampleWeatherPoints(segments);
-  const cacheKey = `fl:wx:v1:${pts.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';')}`;
-  let w = null;
+  const cacheKey = `fl:wx:v2:${pts.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';')}`;
+  let w = null; let old = false;
   let fetched = Date.now(); // the real age of the forecast, even when it comes from the cache
-  if (!force) try {
-    const hit = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-    if (hit && Date.now() - hit.ts < FORECAST_CACHE_MS && Array.isArray(hit.w) && hit.w.length === pts.length) { w = hit.w; fetched = hit.ts; }
-  } catch {}
+  let hit = null;
+  try { hit = JSON.parse(localStorage.getItem(cacheKey) || 'null'); } catch {}
+  if (!Array.isArray(hit?.w) || hit.w.length !== pts.length || Date.now() - hit.ts > FORECAST_KEEP_MS) hit = null;
+  if (!force && hit && Date.now() - hit.ts < FORECAST_CACHE_MS) { w = hit.w; fetched = hit.ts; }
   if (!w) {
-    w = await fetchWeatherRaw(pts);
-    pruneForecastCache();
-    try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), w })); } catch {}
+    try {
+      w = await fetchWeatherRaw(pts);
+      pruneForecastCache();
+      try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), w })); } catch {}
+    } catch (e) {
+      if (force || !hit) throw e;
+      w = hit.w; fetched = hit.ts; old = true; // no signal: the last forecast for this drive, with its real age
+    }
   }
   const base = w[0];
   const baseTimes = base.hourly.time;
@@ -134,7 +159,7 @@ export async function forecast(segments, { force = false } = {}) {
       code: pick(p.hourly.weather_code),
     };
   };
-  return { hours, nowIndex, tz, fetched, points: w.map(align) };
+  return { hours, times: baseTimes, nowIndex, tz, fetched, old, points: w.map(align) };
 }
 
 // Bridges the route drives over, from OpenStreetMap (Overpass). Resolves to Map(segment index -> count).
@@ -310,8 +335,9 @@ export async function searchAddress(query, near, signal) {
   return out;
 }
 
+// The town you're in, never your street: this name shows on screen and goes into links you share.
 export async function reverse({ lat, lon }) {
-  const d = await getJSON(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=jsonv2&zoom=16&accept-language=en`, 'Address search');
+  const d = await getJSON(`https://nominatim.openstreetmap.org/reverse?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&format=jsonv2&zoom=14&accept-language=en`, 'Address search');
   const a = d.address || {};
-  return [d.name || [a.house_number, a.road].filter(Boolean).join(' '), a.city || a.town || a.village].filter(Boolean).join(', ') || 'Your location';
+  return a.city || a.town || a.village || a.hamlet || a.county || 'Your location';
 }

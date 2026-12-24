@@ -2,7 +2,9 @@ import { scoreHour, HIGH, ELEVATED, UNKNOWN, cToF } from './risk.js';
 import { suggest, searchAddress, locate, route, forecast, reverse, detectBridges, fetchNwsAlerts } from './live.js';
 import { isBridgeName } from './geo.js';
 import { alertWhen } from './alerts.js';
-import { createMap } from './map.js';
+import { createMap, mixHex as mix } from './map.js';
+import { createRide } from './ride.js';
+import { sunHeight } from './sun.js';
 
 const $ = (s) => document.querySelector(s);
 const PALETTE = { light: ['#1e8e3e', '#e8710a', '#d93025'], dark: ['#34a853', '#f29436', '#f2564a'] };
@@ -124,7 +126,8 @@ function detailHTML(d, seg, i, lvl) {
   return `<ol class="rd-plan${wide ? ' wide' : ''}">${ev.map(([, , cls, text], k) => `<li class="${cls}"><span class="rd-time">${labels[k]}</span><span class="rd-dot"></span><span>${text}</span></li>`).join('')}</ol>`;
 }
 // Drivers see each stretch at the hour they reach it; plow crews see the road at clock hour h (no travel offset).
-const scoreAt = (d, seg, h) => scoreHour(d.points[seg.point], Math.min(h, d.hours.length - 1));
+// Past the end of the forecast there is no answer, so say "no data" instead of repeating the last hour.
+const scoreAt = (d, seg, h) => scoreHour(d.points[seg.point], h);
 const score = (d, seg, h) => (state.view === 'plow' ? scoreAt(d, seg, h) : scoreAt(d, seg, h + (seg.off || 0)));
 function addArrivalOffsets(route) {
   for (const s of route.segments) s.off = Math.floor(((s.startMi / route.miles) * route.minutes) / 60);
@@ -143,9 +146,9 @@ const rt = (d) => (state.leg && state.view === 'commute' ? backOf(d) : d.route);
 const driveHours = (d) => Math.max(1, Math.ceil(d.route.minutes / 60));
 // The worst risk anywhere on a drive that leaves at hour h.
 function worst(d, r, h) {
-  let lv = UNKNOWN;
-  for (const s of r.segments) lv = Math.max(lv, scoreAt(d, s, h + (s.off || 0)).level);
-  return lv;
+  let lv = 0; let gap = false; // one stretch without a forecast means we can't call the drive low
+  for (const s of r.segments) { const l = scoreAt(d, s, h + (s.off || 0)).level; if (l < 0) gap = true; else lv = Math.max(lv, l); }
+  return !lv && gap ? UNKNOWN : lv;
 }
 
 function roadRuns(segments) {
@@ -172,6 +175,11 @@ function corridors(d) {
 const activeSegments = (d) => (state.view === 'commute' ? rt(d).segments : corridors(d).flatMap((k) => k.segments));
 
 /* ---------- map ---------- */
+if (!window.maplibregl) {
+  $('#verdict').dataset.dead = '1'; $('#v-title').textContent = 'The map didn’t load'; $('#v-sub').textContent = 'Check your connection, then reload the page.';
+  sheet0('error'); throw new Error('MapLibre did not load');
+}
+function sheet0(mode) { $('#sheet').dataset.mode = mode; }
 const mapView = createMap('map', {
   theme: theme(),
   onSegmentClick: (seg) => selectRoad(seg.road),
@@ -199,7 +207,17 @@ function draw() {
   if (isNew && !reduceMotion && state.view === 'commute') iceWave(first ? 1400 : 1100);
   if (!(quietDraw && !isNew)) fit(undefined, isNew && !first);
   if (isNew && !reduceMotion) mapView.reveal(first ? 1400 : 1100);
-  if (isNew) { growBars(); rowsEnter = true; }
+  if (isNew) { growBars(); rowsEnter = true; if (!reduceMotion) settle(first ? 3000 : 2700); }
+}
+// The entrance is only decoration. If the phone is too slow to play it, show the finished chart and route anyway.
+function settle(ms) {
+  const id = waveId;
+  setTimeout(() => {
+    if (id !== waveId) return;
+    for (const el of [$('#grid'), ...$('#bars').children]) for (const a of el.getAnimations()) a.finish();
+    mapView.settle();
+    if (waving && ds()) { waving = false; shown = drawnSegs.map((s) => lvlColor(score(ds(), s, state.hour).level)); mapView.paint(shown, state.road); }
+  }, ms);
 }
 // A new drive draws itself in plain gray, the way the road looks through a windshield. Then the ice shows along it.
 let waveId = 0; let waving = false;
@@ -235,7 +253,7 @@ function animateRows() {
 }
 
 function padding() {
-  const top = (document.body.classList.contains('ride') ? $('#ride-live') : $('.top')).getBoundingClientRect().bottom + 16;
+  const top = $('.top').getBoundingClientRect().bottom + 16;
   if (desktop.matches) return { top: 60, left: 450, right: 80, bottom: 60 };
   // Use the height the sheet is heading to, not its height mid-animation.
   const target = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sheet-h'));
@@ -325,12 +343,6 @@ function setReco(tone, text, jump) {
 }
 
 /* ---------- smooth playback ---------- */
-const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
-function mix(a, b, f) {
-  if (a === b || f <= 0) return a;
-  const x = rgb(a); const y = rgb(b);
-  return '#' + x.map((v, k) => Math.round(v + (y[k] - v) * f).toString(16).padStart(2, '0')).join('');
-}
 // Paint the map at a fractional hour: each piece of road fades from this hour's color to the next.
 function paintAt(t) {
   waving = false;
@@ -397,40 +409,55 @@ function driveSummary(d, i) {
   return { segs, scores, m, unknownMi, total, level, title, short, where };
 }
 
+const arrival = (d, i) => `<span class="nowrap">arrive ${arriveText(d, i)}</span>`;
+function arriveText(d, i) {
+  const t = i + rt(d).minutes / 60; const h = Math.floor(t);
+  if (h >= d.hours.length) return 'after this forecast ends';
+  const [time, dayName] = clockAt(t).split(' · ');
+  return d.hours[h].slice(0, 10) === d.hours[i].slice(0, 10) ? time : `${dayName.slice(0, 3)} ${time}`;
+}
+// The nearest hour to i, in either direction, that passes the test. Earlier wins a tie: you can still make it.
+function nearest(i, a, b, ok) {
+  for (let k = 1; k <= Math.max(i - a, b - i); k++) { if (i - k >= a && ok(i - k)) return i - k; if (i + k <= b && ok(i + k)) return i + k; }
+  return -1;
+}
 function renderDrive(d, i) {
   const { segs, scores, unknownMi, total, level, title, where } = driveSummary(d, i);
 
   const [a, b] = [state.leg ? Math.min(d.windowEnd, state.out + driveHours(d)) : d.windowStart, d.windowEnd]; // no leaving before you've arrived
-  const highAt = (h) => segs.some((s) => score(d, s, h).level === HIGH);
+  const at = (h) => worst(d, rt(d), h);
+  const highAt = (h) => at(h) === HIGH;
   // Low now but not for long: say when that changes, in the headline.
   if (level === 0) {
     let risk = -1; let high = -1;
     for (let h = i + 1; h <= b && high < 0; h++) { const lv = worst(d, rt(d), h); if (lv > 0 && risk < 0) risk = h; if (lv === HIGH) high = h; }
     const ice = high < 0 ? null : driveSummary(d, high);
     setVerdict(0, risk < 0 ? title : `Low risk until ${when(d, risk)}`,
-      risk < 0 ? `No ice in this forecast · <span class="num">${mi(total)}</span> mi drive`
+      risk < 0 ? `No ice in this forecast · ${arrival(d, i)}`
         : high < 0 ? 'Then watch for slick spots'
           : `${risk < high ? `Ice likely from <b>${when(d, high)}</b>` : 'Then ice likely'}${ice.where ? `, ${lower1(ice.where)}` : ' the whole way'}`);
     setReco(null, '');
     renderRoads(d, i, segs, scores);
     return;
   }
-  const sub = where || `<span class="num">${mi(total)}</span> mi drive`;
+  const sub = `${where ? `${where} · ` : `<span class="num">${mi(total)}</span> mi · `}${arrival(d, i)}`;
   setVerdict(level, title, sub);
   if (level === UNKNOWN) {
-    setReco('warn', 'Forecast data is incomplete for this hour. Check your state 511 report.');
+    setReco('warn', 'Part of this drive is past the end of the forecast. Check again closer to the time.');
   } else if (!highAt(i)) {
     let next = -1;
     for (let h = i + 1; h <= b; h++) if (highAt(h)) { next = h; break; }
     if (next > 0) setReco('warn', `Ice starts around <b>${when(d, next)}</b>. Leave before then.`, next);
     else if (unknownMi > 0) setReco('warn', `No forecast for <span class="num">${mi(unknownMi)}</span> mi at this hour. Check your state 511 report.`);
-    else setReco(level === ELEVATED ? 'good' : null, level === ELEVATED ? 'No ice likely in this forecast. Just watch for slick spots.' : '');
-  } else {
-    let before = -1; let after = -1;
-    for (let h = i - 1; h >= a; h--) if (!highAt(h)) { before = h; break; }
-    for (let h = i + 1; h <= b; h++) if (!highAt(h)) { after = h; break; }
-    if (before >= 0) setReco('good', `Best time to leave: <b>by ${when(d, before)}</b>`, before);
-    else if (after >= 0) setReco('good', `Lower risk if you leave <b>after ${when(d, after)}</b>`, after);
+    else suggest0();
+  } else suggest0();
+  // The best other time: one with low risk the whole way if there is one, otherwise one without likely ice.
+  function suggest0() {
+    const low = nearest(i, a, b, (h) => at(h) === 0);
+    if (low >= 0) { setReco('good', `Low ice risk if you leave <b>${when(d, low)}</b>`, low); return; }
+    if (level === ELEVATED) { setReco('good', 'No ice likely in this forecast. Just watch for slick spots.'); return; }
+    const less = nearest(i, a, b, (h) => at(h) === ELEVATED);
+    if (less >= 0) setReco('warn', `Less ice if you leave <b>${when(d, less)}</b>`, less);
     else setReco('bad', 'Ice for this whole forecast. Stay off the road if you can.');
   }
 
@@ -490,6 +517,8 @@ function rankCorridors(d) {
   }).sort((x, y) => (x.first < 0) - (y.first < 0) || x.first - y.first || hasBridge(y.k) - hasBridge(x.k) || y.share - x.share);
 }
 
+// How much of the road freezes in that first hour, in miles.
+const icesAt = (r) => { const len = r.k.segments.reduce((x, s) => x + s.miles, 0); return r.share > 0.98 ? `all ${mi(len)} mi` : `first ${mi(len * r.share)} of ${mi(len)} mi`; };
 function renderPlow(d, i) {
   const ranked = state.ranked || (state.ranked = rankCorridors(d));
   const icing = ranked.filter((r) => r.first >= 0);
@@ -512,7 +541,7 @@ function renderPlow(d, i) {
     }
   } else if (anyMissing) {
     setVerdict(UNKNOWN, 'Forecast data incomplete', 'Some roads have no forecast data. Check your state 511 report.', 'i-plow');
-    setReco('warn', 'Cannot confirm all roads are clear without complete forecast data.');
+    setReco('warn', 'Some roads can’t be ranked without a full forecast.');
   } else {
     setVerdict(0, 'No roads reach ice risk', 'Forecasts update every hour. Check back tonight.', 'i-plow');
     setReco(null, '');
@@ -523,8 +552,8 @@ function renderPlow(d, i) {
     const now = levels.some((l) => l >= 0) ? Math.max(...levels) : UNKNOWN;
     const preHr = r.first - 2;
     const sub = r.first < 0 ? (r.missing ? 'No forecast data' : 'No ice risk in this forecast')
-      : preHr <= d.windowStart ? `Treat now · ${Math.round(r.share * 100)}% ices at once`
-        : `Treat by ${when(d, preHr)} · ${Math.round(r.share * 100)}% ices at once`;
+      : preHr <= d.windowStart ? `Treat now · ${icesAt(r)}`
+        : `Treat by ${when(d, preHr)} · ${icesAt(r)}`;
     const name = `<span class="order">${n + 1}</span>${r.k.name}${bridgeTag(r.k)}`;
     return rowHTML(name, now, sub, r.first < 0 ? '–' : `Ice ${when(d, r.first)}`, r.k.segments[0].road);
   }).join('');
@@ -548,20 +577,22 @@ function buildGrid(d) {
   cv.width = W; cv.height = HH;
   const g = cv.getContext('2d');
   const segs = rt(d).segments; const total = segs.reduce((x, s) => x + s.miles, 0);
-  const n = d.windowEnd - d.windowStart + 1; const gap = Math.max(1, Math.round(px));
+  const n = d.windowEnd - d.windowStart + 1; const gap = Math.max(1, Math.round(px)); let missing = false;
   for (let c = 0; c < n; c++) {
     const x0 = Math.round((c / n) * W); const x1 = Math.round(((c + 1) / n) * W) - gap;
     let y = 0;
     for (const s of segs) {
       const y1 = y + (s.miles / total) * HH;
       const lv = score(d, s, d.windowStart + c).level;
+      if (lv < 0) missing = true;
       g.globalAlpha = GRID_ALPHA[lv]; g.fillStyle = lvlColor(lv);
       g.fillRect(x0, Math.round(y), x1 - x0, Math.round(y1) - Math.round(y));
       y = y1;
     }
   }
+  $('#legend-na').hidden = !missing;
   const r = rt(d);
-  $('#how').innerHTML = `Across: when you leave. Down: <b>${esc(r.from)}</b> to <b>${esc(r.to)}</b>${state.leg ? ', same roads' : ''}.`;
+  $('#how').innerHTML = `Each column is a time to leave. Top is <b>${esc(r.from)}</b>, bottom is <b>${esc(r.to)}</b>.`;
 }
 function buildBars() {
   const d = ds();
@@ -773,8 +804,11 @@ document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('clic
 }));
 $('#reco-btn').addEventListener('click', () => { stop(); setHour(+$('#reco-btn').dataset.jump); });
 $('#empty-search').addEventListener('click', openTrip);
-function openLive() {
-  state.road = null; state.ranked = null; state.leg = 0; state.backHr = null;
+function openLive(shared) {
+  state.road = null; state.ranked = null; state.leg = 0; state.backHr = null; state.showLow = false; state.alertsOpen = false;
+  state.out = state.hour;
+  if (shared) applyTimes(shared);
+  fillTrip(state.live.ends);
   refresh();
 }
 
@@ -783,10 +817,25 @@ function openTrip() {
   $('#pill').hidden = true; $('#trip').hidden = false; $('#pill').setAttribute('aria-expanded', 'true');
   enter($('#trip'), { y: -8, scale: .98, dur: 300 });
   $('#status').textContent = '';
-  (picked.to ? $('#from') : $('#to')).focus();
+  $('#to').focus(); // a drive that's already set is selected, so typing replaces it
   // If location was already allowed, quietly use it to rank nearby places first. Never prompts here.
   navigator.permissions?.query({ name: 'geolocation' }).then((p) => { if (p.state === 'granted') myLocation().catch(() => {}); }).catch(() => {});
 }
+// The form always starts from the drive on screen, so changing one end doesn't mean typing both.
+function fillTrip(ends) {
+  if (!ends) return;
+  for (const [field, p] of [['from', ends.a], ['to', ends.b]]) {
+    picked[field] = { ...p }; $(`#${field}`).value = p.near ? town(p) : p.label; $(`#${field}`).classList.add('picked');
+  }
+}
+$('#swap').addEventListener('click', () => {
+  closeLists();
+  const [a, b] = [$('#from'), $('#to')];
+  [picked.from, picked.to] = [picked.to, picked.from]; [a.value, b.value] = [b.value, a.value];
+  if (picked.to?.here && !b.value) b.value = 'Your location';
+  for (const f of ['from', 'to']) $(`#${f}`).classList.toggle('picked', !!picked[f]);
+  if (!reduceMotion) $('#swap').firstElementChild.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(180deg)' }], { duration: 320, easing: EASE });
+});
 function closeTrip() {
   closeLists();
   const wasOpen = !$('#trip').hidden;
@@ -943,18 +992,21 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.field'
 // is fetched again: every minute we check, and again whenever you come back to the app.
 const STALE_MS = 30 * 60 * 1000;
 const place = (p) => ({ lat: +p.lat, lon: +p.lon, label: p.label, ...(p.near ? { near: true } : {}) });
-const windowOf = (w) => ({ tz: w.tz, hours: w.hours, points: w.points, windowStart: w.nowIndex, windowEnd: Math.min(w.hours.length - 1, w.nowIndex + 35) });
+const windowOf = (w) => ({ tz: w.tz, hours: w.hours, times: w.times, points: w.points, windowStart: w.nowIndex, windowEnd: Math.min(w.hours.length - 1, w.nowIndex + 35) });
 function renderNwsAlert() {
   const el = $('#nws-alert');
   if (!el) return;
   const list = state.live?.nwsAlerts || [];
   if (!list.length) { el.hidden = true; return; }
-  const first = list[0];
-  const extra = list.length > 1 ? `, and ${list.length - 1} more` : '';
-  el.innerHTML = `<svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span><b>NWS:</b> ${esc([first.event, alertWhen(first, Date.now(), state.live.tz)].filter(Boolean).join(' '))}${extra}</span>`;
+  const line = (a) => esc([a.event, alertWhen(a, Date.now(), state.live.tz)].filter(Boolean).join(' '));
+  const rest = list.slice(1);
+  const open = !!state.alertsOpen && rest.length > 0;
+  el.innerHTML = `<svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span><b>NWS:</b> ${line(list[0])}${open ? rest.map((a) => `<span class="nws-row">${line(a)}</span>`).join('') : ''}</span>${rest.length ? `<button type="button" class="nws-more" aria-expanded="${open}">${open ? 'Less' : `${rest.length} more`}</button>` : ''}`;
   el.hidden = false;
   syncSheetHeight();
 }
+
+$('#nws-alert').addEventListener('click', (e) => { if (!e.target.closest('.nws-more')) return; state.alertsOpen = !state.alertsOpen; renderNwsAlert(); $('.nws-more').focus({ preventScroll: true }); });
 
 // Bridges come from a free server that is sometimes down. Say so in the plow list, and keep trying.
 const BRIDGE_RETRY_MS = 3 * 60 * 1000;
@@ -976,12 +1028,12 @@ async function loadTrip(a, b, onStep, { remember = true } = {}) {
   const r = await route(a, b);
   onStep?.('Checking the hourly forecast along the way…');
   const w = await forecast(r.segments);
-  const segs = r.segments.map((s) => ({ ...s }));
+  const segs = r.segments.map((s) => ({ ...s, road: s.road.replace(/[<>"]/g, '') })); // names come from a public map: never let one be markup
   const live = {
     ...windowOf(w),
     nwsAlerts: [], ends: { a: place(a), b: place(b) },
-    route: addArrivalOffsets({ from: a.label.split(',')[0], to: b.label.split(',')[0], miles: r.miles, minutes: r.minutes, segments: segs }),
-    fetched: w.fetched,
+    route: addArrivalOffsets({ from: town(a), to: town(b), miles: r.miles, minutes: r.minutes, segments: segs }),
+    fetched: w.fetched, failed: w.old,
   };
   state.live = live;
   state.hour = w.nowIndex;
@@ -1001,14 +1053,14 @@ let updating = false;
 const isStale = (L) => Date.now() - L.fetched > STALE_MS || new Date().getHours() !== new Date(L.fetched).getHours();
 async function updateLive(force) {
   const L = state.live;
-  if (!L || updating || state.playing) return;
+  if (!L || updating || state.playing || rideView.on) return;
   updating = true; showFresh();
   try {
     const w = await forecast(L.route.segments, { force });
     const backIso = state.backHr == null ? null : L.hours[state.backHr]; const outIso = L.hours[state.out];
     const atNow = state.hour === L.windowStart;
     const iso = L.hours[state.hour];
-    Object.assign(L, windowOf(w), { fetched: w.fetched, failed: false, back: null });
+    Object.assign(L, windowOf(w), { fetched: w.fetched, failed: w.old, back: null });
     const find = (t) => { const k = L.hours.indexOf(t); return k >= L.windowStart && k <= L.windowEnd ? k : L.windowStart; };
     state.out = find(outIso); if (backIso) state.backHr = find(backIso);
     if (!state.playing) {
@@ -1033,7 +1085,7 @@ function showFresh() {
   const L = state.live;
   el.hidden = !L;
   if (el.hidden) return;
-  el.lastElementChild.textContent = updating ? 'Updating…' : L.failed ? 'Couldn’t update · Retry' : `Updated ${ago(L.fetched)}`;
+  el.lastElementChild.textContent = updating ? 'Updating…' : L.failed ? `From ${ago(L.fetched)} · Retry` : `Updated ${ago(L.fetched)}`;
   el.classList.toggle('spin', updating);
   el.setAttribute('aria-label', updating ? 'Updating the forecast' : `Forecast updated ${ago(L.fetched)}. Update now`);
 }
@@ -1065,13 +1117,13 @@ $('#trip').addEventListener('submit', async (e) => {
   try {
     // Places picked from search get their coordinates here if the early lookup hasn't finished.
     const pin = async (x) => (x.key && x.lat == null ? Object.assign(x, await locate(x)) : x);
-    let a = await pin(picked.from);
-    const b = await pin(picked.to);
-    if (a.here) {
+    const spot = async (x) => {
+      if (!x.here) return pin(x);
       status.textContent = 'Finding your location…';
       const p = await myLocation();
-      a = { ...p, label: await reverse(p).catch(() => 'Your location'), near: true };
-    }
+      return { ...p, label: await reverse(p).catch(() => 'Your location'), near: true };
+    };
+    const a = await spot(picked.from); const b = await spot(picked.to); // either end can be where you are, after a swap
     await loadTrip(a, b, (msg) => { status.textContent = msg; });
     status.textContent = '';
     closeTrip();
@@ -1088,7 +1140,8 @@ $('#trip').addEventListener('submit', async (e) => {
 /* ---------- saved drives (on this device only) ---------- */
 const MAX_SAVED = 6;
 function savedDrives() { try { const x = JSON.parse(localStorage.getItem('fl:saved')); return Array.isArray(x) ? x : []; } catch { return []; } }
-const town = (p) => String(p.label || '').split(',')[0];
+// The short name for a place. For "Your location" that's the town, never the street (older saved drives had both).
+const town = (p) => { const parts = String(p.label || '').split(',').map((x) => x.trim()).filter(Boolean); return (p.near ? parts.at(-1) : parts[0]) || 'Your location'; };
 const driveKey = (t) => [t.a, t.b].map((p) => `${(+p.lat).toFixed(3)},${(+p.lon).toFixed(3)}`).join('>');
 function syncSaved() {
   const list = savedDrives();
@@ -1126,7 +1179,7 @@ let toastTimer = 0;
 function toast(text) {
   const el = $('#toast');
   el.textContent = text; el.hidden = false; enter(el, { y: 8 });
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, Math.max(3200, text.length * 75)); // long enough to read
 }
 
 /* ---------- share: a link that opens this drive with a fresh forecast ---------- */
@@ -1175,49 +1228,70 @@ function applyTimes(s) {
   const out = find(s.t); const back = find(s.r);
   if (out >= 0) state.hour = state.out = out;
   if (back > state.out) state.backHr = back;
+  if (s.t && out < 0) toast('That time has passed, so this shows leaving now.');
 }
 
-/* ---------- drive it: ride along your own route, with each road as it will be when you reach it ---------- */
-let rideRaf = 0;
+/* ---------- drive it: your own drive in 3D, each road as it will be when you reach it ---------- */
+const rideUI = $('#ride-ui');
+const rideView = createRide({ mapView, canvas: $('#sky'), still: reduceMotion });
 function ride() {
   waving = false;
   const d = ds();
-  if (!d || state.view !== 'commute') return;
+  if (!d || !drawnSegs.length || sheet.dataset.mode || state.view !== 'commute' || rideView.on) return; // nothing to drive until the route is on the map
   stop(); closeTrip(); state.road = null; render();
-  document.body.classList.add('ride');
-  $('#ride-live').hidden = false;
-  setSheet('mini'); fit(undefined, true);
-  const r = rt(d); const i0 = state.hour; const ms = Math.min(14000, 6000 + r.segments.length * 160);
-  let p = 0; let last = performance.now(); let hold = 0;
-  const step = (now) => {
-    const dt = Math.min(400, now - last); last = now;
-    if (p < 1) p = Math.min(1, p + dt / ms); else hold += dt;
-    const k = Math.max(0, mapView.carAt(p)); const s = drawnSegs[k]; const sc = score(d, s, i0);
-    rideRead('#ride-live', sc.surface, shortRoad(s.road), sc, `${mi(p * r.miles)} mi · ${clockAt(Math.min(d.windowEnd + .99, i0 + (r.minutes / 60) * p)).split(' · ')[0]}`);
-    if (hold > 1600) { endRide(); return; }
-    rideRaf = requestAnimationFrame(step);
-  };
-  rideRaf = requestAnimationFrame(step);
+  mapView.paint(shown = drawnSegs.map((s) => lvlColor(score(d, s, state.hour).level)), null);
+  const r = rt(d); const i0 = state.hour; const segs = drawnSegs; const scores = segs.map((s) => score(d, s, i0));
+  const end = d.hours.length - 1; const hourAt = (f) => Math.min(end, i0 + (r.minutes / 60) * f);
+  // The bar under the numbers is the whole drive: slide along it to any spot.
+  let x = 0;
+  $('#ride-bar').style.background = `linear-gradient(90deg, ${segs.map((s, k) => { const a = x; x += (s.miles / r.miles) * 100; const c = `var(${['--l-na', '--l0-soft', '--l1', '--l2'][scores[k].level + 1]})`; return `${c} ${a.toFixed(2)}% ${x.toFixed(2)}%`; }).join(', ')})`;
+  $('#ride-a').innerHTML = `<b>${clockAt(i0).split(' · ')[0]}</b> ${esc(r.from)}`;
+  $('#ride-b').innerHTML = `<b>${arriveText(d, i0)}</b> ${esc(r.to)}`;
+  document.body.classList.add('ride'); rideUI.hidden = false;
+  document.documentElement.style.setProperty('--ride-h', `${Math.round($('.ride-card').offsetHeight)}px`);
+  enter($('.ride-card'), { y: 40, dur: 520, delay: 120 });
+  for (const el of document.querySelectorAll('.top, .fabs, .sheet')) el.inert = true;
+  $('#ride-play').focus({ preventScroll: true });
+  let wasIcy = false;
+  rideView.open({
+    segs, levels: scores.map((v) => v.level), cover: () => $('.ride-card').offsetHeight + 20,
+    sky: (f, k) => {
+      const t = hourAt(f); const h = Math.floor(t); const P = d.points[segs[k].point];
+      return { code: P.code[h] ?? 0, precip: P.precip[h] ?? 0, sun: sunHeight(d.times[h] + (t - h) * 3600, segs[k].mid[0], segs[k].mid[1]) };
+    },
+    onPlay: (on) => { $('#ride-play').innerHTML = icon(on ? 'i-pause' : 'i-play'); $('#ride-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); },
+    onFrame: (f, k, dark, playing) => {
+      const sc = scores[k]; const s = segs[k];
+      rideUI.classList.toggle('night', dark > 0.5);
+      const set = (id, v) => { const n = $(id); if (n.textContent !== v) n.textContent = v; };
+      const there = f >= 0.999;
+      set('#ride-temp', degF(sc.surface)); set('#ride-road', there ? r.to : shortRoad(s.road, 15)); set('#ride-say', say(sc));
+      set('#ride-clock', clockAt(hourAt(f)).split(' · ')[0]); set('#ride-mi', `${mi(f * r.miles)} mi`);
+      rideUI.dataset.lv = sc.level;
+      $('#ride-thumb').style.left = `${(f * 100).toFixed(2)}%`;
+      const range = $('#ride-range');
+      if (Math.abs(range.value / 1000 - f) > 0.0005) range.value = Math.round(f * 1000);
+      range.setAttribute('aria-valuetext', `${mi(f * r.miles)} miles in, ${shortRoad(s.road)}, ${lvlWord(sc.level)}`);
+      if (playing && sc.level === HIGH && !wasIcy) navigator.vibrate?.(35); // a small bump as you reach ice, on phones that can
+      wasIcy = sc.level === HIGH;
+    },
+    onClose: () => {
+      document.body.classList.remove('ride'); rideUI.hidden = true; rideUI.classList.remove('night');
+      for (const el of document.querySelectorAll('.top, .fabs, .sheet')) el.inert = false;
+      mapView.setTone(theme() === 'dark' ? 1 : 0);
+      setSheet('peek'); render();
+      setTimeout(() => mapView.fit(drawnSegs, padding(), !reduceMotion, 1500), 0);
+      $('#ride').focus({ preventScroll: true });
+    },
+  });
 }
 // Long names give way to the number on the signs: "New York State Thruway (I-90)" is "I-90".
-function shortRoad(nm) { const ref = nm.match(/\(([^)/]*)[^)]*\)\s*$/)?.[1]?.trim(); const base = nm.replace(/\s*\([^)]*\)\s*$/, ''); return base.length > 20 && ref ? ref : base; }
-function rideRead(sel, surface, road, sc, meta) {
-  const el = $(sel);
-  const set = (c, v) => { const n = el.querySelector(c); if (n.textContent !== v) n.textContent = v; };
-  set('.live-temp', degF(surface)); set('.live-road', road); set('.live-meta', meta); set('.live-say', say(sc));
-  el.querySelector('.live-dot').style.background = lvlColor(sc.level);
-}
-function endRide() {
-  if (!document.body.classList.contains('ride')) return;
-  cancelAnimationFrame(rideRaf);
-  mapView.carAt(null);
-  document.body.classList.remove('ride'); $('#ride-live').hidden = true;
-  setSheet('peek'); fit(undefined, true);
-}
-$('#ride').hidden = reduceMotion;
+function shortRoad(nm, max = 20) { const ref = nm.match(/\(([^)/]*)[^)]*\)\s*$/)?.[1]?.trim(); const base = nm.replace(/\s*\([^)]*\)\s*$/, ''); return base.length > max && ref ? ref : base; }
 $('#ride').addEventListener('click', ride);
-$('#ride-stop').addEventListener('click', endRide);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') endRide(); });
+$('#ride-stop').addEventListener('click', () => rideView.close());
+$('#ride-play').addEventListener('click', () => rideView.toggle());
+$('#ride-range').addEventListener('input', (e) => rideView.seek(e.target.value / 1000));
+addEventListener('keydown', (e) => { if (e.key === 'Escape') rideView.close(); });
 
 $('#about-link').addEventListener('click', (e) => { e.preventDefault(); $('#about').showModal(); $('#about').scrollTop = 0; });
 $('#privacy-link').addEventListener('click', (e) => { e.preventDefault(); $('#about').showModal(); $('#safety').scrollIntoView({ block: 'start' }); });
@@ -1247,14 +1321,14 @@ function refresh({ quiet = false } = {}) {
   $('#empty').hidden = !!d;
   syncSaved();
   if (!d) { sheet.dataset.mode = 'empty'; setSheet(false); drawnSegs = []; drawnKey = ''; mapView.setRoute([], false); return; }
-  if (sheet.dataset.mode === 'empty') delete sheet.dataset.mode;
+  delete sheet.dataset.mode;
   state.ranked = null;
   state.hour = Math.min(d.windowEnd, Math.max(d.windowStart, state.hour));
   buildBars();
   draw();
   render();
 }
-addEventListener('resize', () => { if (ds() && state.view === 'commute') buildGrid(ds()); syncSheetHeight(); fit(state.road || undefined); });
+addEventListener('resize', () => { if (rideView.on) return; if (ds() && state.view === 'commute') buildGrid(ds()); syncSheetHeight(); fit(state.road || undefined); });
 
 /* ---------- light / dark (light by default; dark only when the user picks it) ---------- */
 function applyTheme(t) {
@@ -1285,24 +1359,28 @@ desktop.addEventListener('change', syncZoom);
 
 /* ---------- boot ---------- */
 async function boot() {
-  await mapView.ready;
-  syncZoom();
   const q = new URLSearchParams(location.search);
   if (q.get('theme') === 'dark' || q.get('theme') === 'light') applyTheme(q.get('theme'));
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem('fl:trip')); } catch {}
   const shared = sharedDrive();
   const drive = shared || (saved?.a && saved?.b ? saved : null);
-  if (!drive) { startEmpty(); refresh(); return; }
+  syncZoom();
+  if (!drive) { await mapView.ready; startEmpty(); refresh(); return; }
   // A drive someone sent you, or your last one, with the forecast as it is now. A sent drive never replaces your own.
+  // The forecast loads while the map does, not after it.
+  sheet.dataset.mode = 'loading';
   $('#pill-text').innerHTML = `<b>${esc(town(drive.a))}</b> to <b>${esc(town(drive.b))}</b>`;
-  setVerdict(0, 'Getting the latest forecast…', shared ? 'For the drive you were sent' : 'For your last drive', 'i-history');
+  const [w, e] = [+drive.a.lon, +drive.b.lon]; const [n, so] = [+drive.a.lat, +drive.b.lat];
+  setVerdict(UNKNOWN, 'Getting the latest forecast…', shared ? 'For the drive you were sent' : 'For your last drive', 'i-history');
+  syncSheetHeight();
+  try { mapView.map.fitBounds([[Math.min(w, e), Math.min(n, so)], [Math.max(w, e), Math.max(n, so)]], { padding: padding(), maxZoom: 13, animate: false }); } catch {}
   try {
-    await loadTrip(drive.a, drive.b, null, { remember: !shared });
-    openLive();
-    if (shared) { applyTimes(shared); refresh(); }
-  } catch (e) { startEmpty(); refresh(); toast(`${e.message} Check your connection and search again.`); }
+    await Promise.all([loadTrip(drive.a, drive.b, null, { remember: !shared }), mapView.ready]);
+    openLive(shared);
+  } catch (err) { startEmpty(); refresh(); toast(err.message); }
 }
 addEventListener('hashchange', () => { if (sharedDrive()) location.reload(); });
-boot().catch((e) => { setVerdict(1, 'Couldn’t load the map', e.message);
-});
+boot().catch((e) => setVerdict(UNKNOWN, 'Couldn’t load the map', e.message));
+// Works without a signal: the app and your last forecast open offline.
+if ('serviceWorker' in navigator && !/^(localhost|127\.)/.test(location.hostname)) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
