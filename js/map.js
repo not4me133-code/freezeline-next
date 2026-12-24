@@ -4,6 +4,7 @@
 import { simplifyLine } from './geo.js';
 import { createAir } from './air.js';
 import { createFreezeLine } from './freeze.js';
+import { degrees } from './units.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const DAY = { land: '#f4f5f6', water: '#c4d7e8', green: '#e2ebdf', area: '#edeff1', bldg: '#e3e6ea', road: '#ffffff', main: '#ffffff', casing: '#d2d7dd', border: '#a8afb9', label: '#454b54', wet: '#5f7f9d', halo: '#ffffff', shadow: '#3c4043', case: '#ffffff', pin: '#17181a', pinIn: '#ffffff' };
@@ -18,7 +19,7 @@ export function mixHex(a, b, f) {
   return '#' + x.map((v, k) => Math.round(v + (y[k] - v) * f).toString(16).padStart(2, '0')).join('');
 }
 
-export function createMap(container, { onSegmentClick, onSensorClick, onFreeze = () => {}, tooltip, theme = 'light', still = false }) {
+export function createMap(container, { onSegmentClick, onSensorClick, onOtherClick = () => {}, onFreeze = () => {}, tooltip, theme = 'light', still = false }) {
   let night = theme === 'dark';
   const map = new maplibregl.Map({
     container,
@@ -36,13 +37,14 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
   map.keyboard.disableRotation();
   map.addControl(new maplibregl.AttributionControl({
     compact: true,
-    customAttribution: 'Weather <a href="https://open-meteo.com/">Open-Meteo</a> · Routes <a href="https://project-osrm.org/">OSRM</a>',
+    customAttribution: 'Weather <a href="https://open-meteo.com/">Open-Meteo</a> · Routes <a href="https://valhalla.openstreetmap.de/">FOSSGIS</a>',
   }), 'bottom-left');
   const nav = new maplibregl.NavigationControl({ showCompass: false });
 
   const freeze = createFreezeLine(map, { still, onStatus: (s) => onFreeze(s) });
   let installed = false;
   let segments = []; let lines = []; // lines[i]: the piece's shape, thinned to what the eye can see
+  let others = []; let otherData = EMPTY; let paintedOther = []; // the second way to go, when there is one
   let routeData = EMPTY; let pinData = EMPTY; let sensorData = EMPTY; let sensorAll = EMPTY;
   // Route draw-in: how much of the route (0..1 of its length) is on screen, plus the last paint.
   let progress = 1;
@@ -53,10 +55,12 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
 
   /* ---------- base map colors ---------- */
   let swatches = []; // [layer id, paint property, palette key]
+  let towns = new Map(); // town label layers and what they normally say
+  let names = []; // the two ends of the drive: we name them beside their pins, so the map doesn't as well
   let tone = night ? 1 : 0;
   // Runs on the style file before the map ever sees it, so the original colors never flash by.
   function classify(style) {
-    swatches = [];
+    swatches = []; towns = new Map();
     for (const l of style.layers) {
       const { id, type } = l; const src = l['source-layer'] || '';
       // Hide clutter: road shields, one-way arrows, bus stops, small shop icons, rail ties and terrain shading. Landmarks stay.
@@ -70,11 +74,12 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
       else if (type === 'line') swatches.push([id, 'line-color', src === 'waterway' ? 'water' : src === 'boundary' ? 'border' : src === 'park' ? 'green' : /casing/.test(id) ? 'casing' : /motorway|trunk/.test(id) ? 'main' : 'road']);
       // Seas and rivers get one name, not the same name again in a second alphabet.
       if (type === 'symbol' && /^water/.test(src)) l.layout['text-field'] = ['coalesce', ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name']];
+      if (type === 'symbol' && src === 'place' && Array.isArray(l.layout?.['text-field'])) towns.set(id, l.layout['text-field']);
       if (type === 'symbol') swatches.push([id, 'text-color', /^water/.test(src) ? 'wet' : 'label'], [id, 'text-halo-color', 'halo']);
     }
     const byId = new Map(style.layers.map((l) => [l.id, l])); const pal = palette(tone);
     for (const [id, prop, key] of swatches) { const l = byId.get(id); l.paint = { ...l.paint, [prop]: pal[key] }; }
-    swatches.push(['route-shadow', 'line-color', 'shadow'], ['route-casing', 'line-color', 'case'], ['pins', 'circle-color', 'pinIn'], ['pins', 'circle-stroke-color', 'pin'], ['pins-end', 'circle-color', 'pin'], ['pins-end', 'circle-stroke-color', 'pinIn'], ['sensor', 'circle-color', 'pinIn'], ['sensor-far', 'circle-color', 'pinIn'], ['sensor-text', 'text-color', 'pin']);
+    swatches.push(['route-shadow', 'line-color', 'shadow'], ['route-casing', 'line-color', 'case'], ['other-casing', 'line-color', 'case'], ['pins', 'circle-color', 'pinIn'], ['pins', 'circle-stroke-color', 'pin'], ['pins-end', 'circle-color', 'pin'], ['pins-end', 'circle-stroke-color', 'pinIn'], ['sensor', 'circle-color', 'pinIn'], ['sensor-far', 'circle-color', 'pinIn'], ['sensor-text', 'text-color', 'pin'], ['pins-name', 'text-color', 'pin'], ['pins-name', 'text-halo-color', 'halo']);
   }
   const palette = (t) => Object.fromEntries(Object.keys(DAY).map((k) => [k, mixHex(DAY[k], NIGHT[k], t)]));
   function setTone(t) {
@@ -114,6 +119,10 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
     const st = (k, d) => ['coalesce', ['feature-state', k], d];
     const sel = ['==', st('sel', 0), 1]; const dim = ['case', ['==', st('dim', 0), 1], 0.35, 1];
     const round = { 'line-cap': 'round', 'line-join': 'round' };
+    map.addSource('other', { type: 'geojson', data: otherData });
+    map.addLayer({ id: 'other-casing', type: 'line', source: 'other', layout: round, paint: { 'line-color': palette(tone).case, 'line-opacity': OTHER['other-casing'], 'line-width': 7 } }, firstSymbol);
+    map.addLayer({ id: 'other-line', type: 'line', source: 'other', layout: round, paint: { 'line-color': ['to-color', st('color', '#8b9097')], 'line-opacity': OTHER['other-line'], 'line-width': 3.5 } }, firstSymbol);
+    map.addLayer({ id: 'other-hit', type: 'line', source: 'other', layout: round, paint: { 'line-color': '#000', 'line-opacity': 0.001, 'line-width': 30 } }, firstSymbol); // a finger-wide target
     map.addLayer({ id: 'route-shadow', type: 'line', source: 'route', layout: round, paint: { 'line-color': palette(tone).shadow, 'line-opacity': ['*', 0.24, dim], 'line-width': ['case', sel, 17, 14], 'line-blur': 3 } }, firstSymbol);
     map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: round, paint: { 'line-color': palette(tone).case, 'line-opacity': dim, 'line-width': ['case', sel, 14, 11] } }, firstSymbol);
     map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: round, paint: { 'line-color': ['to-color', st('color', '#8b9097')], 'line-opacity': dim, 'line-width': ['case', sel, 9, 6.5] } }, firstSymbol);
@@ -122,18 +131,21 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
     const c = palette(tone); const pin = { 'circle-radius': 7, 'circle-stroke-width': 3.5 };
     map.addLayer({ id: 'pins', type: 'circle', source: 'pins', filter: ['==', ['get', 'kind'], 'start'], paint: { ...pin, 'circle-color': c.pinIn, 'circle-stroke-color': c.pin } });
     map.addLayer({ id: 'pins-end', type: 'circle', source: 'pins', filter: ['==', ['get', 'kind'], 'end'], paint: { ...pin, 'circle-color': c.pin, 'circle-stroke-color': c.pinIn } });
+    // The names of the two ends, on the side the road doesn't take. Wide padding keeps other labels off the pin.
+    map.addLayer({ id: 'pins-name', type: 'symbol', source: 'pins', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-max-width': 9, 'text-anchor': ['get', 'anchor'], 'text-offset': ['get', 'offset'], 'text-padding': 12, 'text-allow-overlap': true }, paint: { 'text-color': c.pin, 'text-halo-color': c.halo, 'text-halo-width': 2 } });
+    nameEnds();
     // Live road sensors: a small plate with the pavement temperature, ringed by what's on the road.
     map.addSource('sensors', { type: 'geojson', data: sensorData });
     const ring = ['match', ['get', 'key'], 'ice', '#d93025', 'cold', '#e8710a', '#7b838e'];
     map.addLayer({ id: 'sensor', type: 'circle', source: 'sensors', minzoom: 6.4, paint: { 'circle-radius': 14, 'circle-color': c.pinIn, 'circle-stroke-width': 2.5, 'circle-stroke-color': ring } }, 'pins');
     map.addLayer({ id: 'sensor-far', type: 'circle', source: 'sensors', maxzoom: 6.4, paint: { 'circle-radius': 4.5, 'circle-color': c.pinIn, 'circle-stroke-width': 2, 'circle-stroke-color': ring } }, 'pins');
     map.addLayer({ id: 'sensor-text', type: 'symbol', source: 'sensors', minzoom: 6.4, layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-offset': [0.12, 0] }, paint: { 'text-color': c.pin } }, 'pins');
-    freeze.install('route-shadow');
-    map.addLayer(createAir(() => tone), 'route-shadow');
+    freeze.install('other-casing');
+    map.addLayer(createAir(() => tone), 'other-casing');
     installed = true;
     if (!swatches.length) classify({ layers: [{ id: 'background', type: 'background' }] });
     setTone(tone);
-    painted = []; applyPaint();
+    painted = []; paintedOther = []; applyPaint();
     // Start with the credits collapsed to the small (i) button, like other map apps.
     map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
   }
@@ -158,6 +170,13 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
     if (!seg) return;
     popup.setLngLat(e.lngLat).setHTML(tooltip(seg)).addTo(map);
     onSegmentClick(seg);
+  });
+
+  map.on('mouseenter', 'other-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'other-hit', () => { map.getCanvas().style.cursor = ''; });
+  map.on('click', 'other-hit', (e) => {
+    if (riding || map.queryRenderedFeatures(e.point, { layers: ['route-line', 'route-casing', 'sensor', 'sensor-far'] }).length) return;
+    onOtherClick();
   });
 
   // Sensors closer than a plate apart on screen: keep the one that matters most, bring the rest back as you zoom in.
@@ -208,6 +227,21 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
     }
     return out.length > 1 ? out : null;
   }
+  // The other way to go: always whole, thinner, wearing its own ice so the two can be compared at a glance.
+  const OTHER = { 'other-casing': 1, 'other-line': 1 };
+  function fadeOther(on, ms) {
+    if (!installed) return;
+    for (const [id, o] of Object.entries(OTHER)) { map.setPaintProperty(id, 'line-opacity-transition', { duration: ms, delay: 0 }); map.setPaintProperty(id, 'line-opacity', on ? o : 0); }
+  }
+  function buildOther() {
+    otherData = { type: 'FeatureCollection', features: others.map((s, i) => ({ type: 'Feature', id: i, properties: { i }, geometry: { type: 'LineString', coordinates: simplifyLine(s.coords, 25).map(([lat, lon]) => [lon, lat]) } })) };
+    if (installed) map.getSource('other').setData(otherData);
+  }
+  const pointAt = (f) => { let left = f * total; for (let i = 0; i < lines.length; i++) { if (left <= lengths[i]) return lines[i][Math.round((left / (lengths[i] || 1)) * (lines[i].length - 1))]; left -= lengths[i]; } return lines.at(-1).at(-1); };
+  function nameEnds() {
+    const mine = pinsOn ? names.filter(Boolean) : [];
+    for (const [id, field] of towns) map.setLayoutProperty(id, 'text-field', mine.length && /state/.test(id) ? '' : mine.length ? ['case', ['in', ['coalesce', ['get', 'name_en'], ['get', 'name']], ['literal', mine]], '', field] : field);
+  }
   function build() {
     const features = [];
     segments.forEach((s, i) => {
@@ -215,15 +249,21 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
       if (c) features.push({ type: 'Feature', id: i, properties: { i }, geometry: { type: 'LineString', coordinates: c.map(([lat, lon]) => [lon, lat]) } });
     });
     routeData = { type: 'FeatureCollection', features };
-    const pt = (kind, c) => ({ type: 'Feature', properties: { kind }, geometry: { type: 'Point', coordinates: [c[1], c[0]] } });
+    // Which way the road leaves: the name goes on the other side.
+    const pt = (kind, c, next) => { const below = next[0] > c[0]; return { type: 'Feature', properties: { kind, name: names[kind === 'start' ? 0 : 1] || '', anchor: below ? 'top' : 'bottom', offset: [0, below ? 0.95 : -0.95] }, geometry: { type: 'Point', coordinates: [c[1], c[0]] } }; };
     pinData = { type: 'FeatureCollection', features: pinsOn && segments.length ? [
-      pt('start', lines[0][0]), ...(progress >= 1 ? [pt('end', lines.at(-1).at(-1))] : []),
+      pt('start', lines[0][0], pointAt(0.12)), ...(progress >= 1 ? [pt('end', lines.at(-1).at(-1), pointAt(0.88))] : []),
     ] : [] };
     if (installed) { map.getSource('route').setData(routeData); map.getSource('pins').setData(pinData); }
   }
   // Colors live beside the shapes, so a new hour only recolors: nothing is re-sent or re-cut.
   function applyPaint() {
     if (!installed || !lastColors) return;
+    others.forEach((s, i) => {
+      if (!lastColors[segments.length + i]) return;
+      const color = mixHex(lastColors[segments.length + i], night ? NIGHT.land : DAY.land, 0.28); if (paintedOther[i] === color) return; // paler, so the road you're on leads
+      paintedOther[i] = color; map.setFeatureState({ source: 'other', id: i }, { color });
+    });
     segments.forEach((s, i) => {
       const next = { color: lastColors[i], sel: lastSel && s.road === lastSel ? 1 : 0, dim: lastSel && s.road !== lastSel ? 1 : 0, ice: ice[i] ? 1 : 0 };
       const now = painted[i];
@@ -273,7 +313,7 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
     map,
     freeze,
     setSensors(list) {
-      sensorAll = { type: 'FeatureCollection', features: list.map((s, k) => ({ type: 'Feature', properties: { k, key: s.key === 'ice' ? 'ice' : s.key === 'wet' && s.f <= 32.5 ? 'cold' : 'ok', label: `${Math.round(s.f)}°` }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } })) };
+      sensorAll = { type: 'FeatureCollection', features: list.map((s, k) => ({ type: 'Feature', properties: { k, key: s.key === 'ice' ? 'ice' : s.key === 'wet' && s.f <= 32.5 ? 'cold' : 'ok', label: degrees(s.f) }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } })) };
       thinSensors();
     },
     showZoom(on) { if (on && !map.hasControl(nav)) map.addControl(nav, 'bottom-right'); if (!on && map.hasControl(nav)) map.removeControl(nav); },
@@ -297,6 +337,7 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
       map.setPaintProperty('route-casing', 'line-width', on ? pick(w[1], w[1]) : pick(14, 11));
       map.setPaintProperty('route-line', 'line-width', on ? pick(w[2], w[2]) : pick(9, 6.5));
       map.setLayoutProperty('route-gloss', 'visibility', on ? 'visible' : 'none');
+      for (const id of ['other-casing', 'other-line', 'other-hit']) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
       freeze.setWash(on ? 0.55 : 1);
       if (map.getLayer('building-3d')) map.setLayoutProperty('building-3d', 'visibility', on ? 'visible' : 'none');
       if (map.getLayer('poi_r1')) map.setLayoutProperty('poi_r1', 'visibility', on ? 'none' : 'visible');
@@ -304,16 +345,17 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
       if (!on) { map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation(); }
       applyPaint();
     },
-    setRoute(segs, withPins) {
+    setRoute(segs, withPins, other = [], ends = []) {
       cancelAnimationFrame(revealRaf); progress = 1;
-      if (installed) map.removeFeatureState({ source: 'route' });
-      painted = []; ice = [];
-      segments = segs;
-      pinsOn = withPins;
+      if (installed) { map.removeFeatureState({ source: 'route' }); map.removeFeatureState({ source: 'other' }); }
+      painted = []; paintedOther = []; ice = [];
+      segments = segs; others = other;
+      pinsOn = withPins; const was = names.join('|'); names = withPins ? ends : [];
+      if (installed && names.join('|') !== was) nameEnds();
       lastColors = null; lastSel = null;
       popup.remove();
       measure();
-      build();
+      build(); buildOther(); fadeOther(true, 0);
     },
     // Draw the route from start to finish along the roads, like ink, then drop the end pin.
     reveal(ms = 1100) {
@@ -325,13 +367,13 @@ export function createMap(container, { onSegmentClick, onSensorClick, onFreeze =
         const x = Math.max(0, Math.min(1, (now - t0) / ms));
         progress = ease(x);
         build();
-        if (x < 1) revealRaf = requestAnimationFrame(frame);
+        if (x < 1) revealRaf = requestAnimationFrame(frame); else fadeOther(true, 600);
       };
-      progress = 0; build();
+      progress = 0; build(); fadeOther(false, 0); // your road first, then the other one
       revealRaf = requestAnimationFrame(frame);
     },
-    settle() { cancelAnimationFrame(revealRaf); if (progress < 1) { progress = 1; build(); } },
-    // colors[i] (hex) for each segment; selected road name or null
+    settle() { cancelAnimationFrame(revealRaf); if (progress < 1) { progress = 1; build(); fadeOther(true, 0); } },
+    // colors[i] (hex) for each segment, then for each stretch of the other way; selected road name or null
     paint(colors, selected) { lastColors = colors; lastSel = selected; applyPaint(); },
     fit(segs, padding, animate, ms = 900) {
       if (!segs.length) return;

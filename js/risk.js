@@ -58,7 +58,7 @@ function why(p, i, surface, level) {
     let k = i; while (k > i - 2 && (p.precip[k] || 0) < WET) k--;
     const snow = SNOW.has(p.code[k]);
     if (surface > 0) return snow ? { reason: 'Snow is landing on a road just above freezing', short: 'Snow, near freezing' } : { reason: 'Wet roads near freezing', short: 'Wet, near freezing' };
-    if (!snow && froze >= 0) return { reason: 'Flash freeze: a wet road dropped below 32°F', short: 'Flash freeze' };
+    if (!snow && froze >= 0) return { reason: 'Flash freeze: a wet road dropped below freezing', short: 'Flash freeze' };
     return snow ? { reason: 'Fresh snow on frozen pavement', short: 'Snow on frozen road' } : { reason: 'Fresh rain on frozen pavement', short: 'Wet frozen road' };
   }
   const wet24 = sumBack(p.precip, i, 24) >= WET;
@@ -85,7 +85,7 @@ export function ruleHour(p, i) {
   // Flash freeze: air was above 0 C with moisture in the last 6 h, and is now at or below 0 C.
   if (air <= 0) {
     for (let k = Math.max(0, i - 6); k < i; k++) {
-      if (p.air[k] > 0 && (p.precip[k] || 0) >= WET) return { level: HIGH, reason: 'Flash freeze: wet roads, then the air dropped below 32°F', short: 'Flash freeze', surface };
+      if (p.air[k] > 0 && (p.precip[k] || 0) >= WET) return { level: HIGH, reason: 'Flash freeze: wet roads, then the air dropped below freezing', short: 'Flash freeze', surface };
     }
   }
   if (surface <= 0 && wet3) {
@@ -95,7 +95,7 @@ export function ruleHour(p, i) {
     const snow = SNOW.has(p.code[k]);
     return { level: HIGH, reason: snow ? 'Fresh snow on frozen pavement' : 'Fresh rain on frozen pavement', short: snow ? 'Snow on frozen road' : 'Wet frozen road', surface };
   }
-  if (surface >= -2 && surface <= 2 && wet12) return { level: ELEVATED, reason: 'Wet roads near freezing (28 to 36°F)', short: 'Wet, near freezing', surface };
+  if (surface >= -2 && surface <= 2 && wet12) return { level: ELEVATED, reason: 'Wet roads near freezing', short: 'Wet, near freezing', surface };
   // Leftovers: snow or rain from the last 24 h doesn't vanish when it stops. On a frozen road it stays as
   // packed snow or ice, and melt water refreezes when the air drops back below 0 C.
   if (surface <= 0 && sumBack(p.precip, i, 24) >= WET) {

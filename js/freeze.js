@@ -1,7 +1,9 @@
 // The freeze line: where the road surface crosses 32°F, moving hour by hour over the map.
 // A coarse grid of live forecasts is turned into road temperatures (road.js), smoothed, and handed to the
-// graphics chip as one 3D texture (across, up, hour). The chip draws the line at any moment, so it glides.
+// graphics chip as one small sheet for the moment on screen. The chip draws the line from it, so it glides.
 import { roadTemps, ROAD_VARS } from './road.js';
+import { overLimit } from './live.js';
+import { freezing } from './units.js';
 
 const BUDGET = 180; const WIDE = 240; // forecast points for one view, and for a whole country
 // The free weather service allows each visitor 600 points a minute, 5,000 an hour, 10,000 a day.
@@ -83,6 +85,7 @@ async function fetchGrid(g, signal) {
   const la = []; const lo = [];
   for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) { la.push((g.s + ((g.n - g.s) * r) / (g.rows - 1)).toFixed(2)); lo.push((g.w + ((g.e - g.w) * c) / (g.cols - 1)).toFixed(2)); }
   const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=${ROAD_VARS}&past_hours=${PAST}&forecast_hours=${AHEAD}&timeformat=unixtime`, { signal: AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : signal });
+  if (res.status === 429) throw await overLimit(res);
   if (!res.ok) throw new Error(`Weather service answered ${res.status}`);
   const d = await res.json(); const all = d[0].hourly.time; const temps = d.map((p) => roadTemps(p.hourly));
   const grid = build(g, all, temps, Date.now()); keepGrid(g, all[0], temps);
@@ -149,9 +152,9 @@ export function createFreezeLine(map, { still = false, onStatus = () => {} } = {
   let grid = null; let dirty = false; // grid waiting to be sent to the chip
   let at = Date.now() / 1000; let goal = at; let raf = 0; // the moment on screen, and the one we're gliding to
   let on = true; let show = 0; let night = 0; let wash = 1;
-  let ctrl = null; let job = 0; let failed = 0; let asking = null; // asking: the grid on its way
+  let ctrl = null; let job = 0; let rest = 0; let asking = null; // asking: the grid on its way
   let gl; let buf; let idx; let tex; let sheet; let sheetAt = -1; const progs = new Map(); // one program per projection
-  const el = document.createElement('span'); el.className = 'freeze-tag'; el.textContent = '32°F'; el.setAttribute('aria-hidden', 'true');
+  const el = document.createElement('span'); el.className = 'freeze-tag'; el.textContent = freezing(); el.setAttribute('aria-hidden', 'true');
   const tag = new maplibregl.Marker({ element: el, anchor: 'center' }); let tagAt = null; let tagOn = false;
 
   const layer = {
@@ -217,6 +220,7 @@ export function createFreezeLine(map, { still = false, onStatus = () => {} } = {
     const s = (k) => (v(0, 0, k) * (1 - fx) + v(1, 0, k) * fx) * (1 - fy) + (v(0, 1, k) * (1 - fx) + v(1, 1, k) * fx) * fy;
     return s(0) * (1 - fz) + s(1) * fz;
   }
+  const retag = () => { el.textContent = freezing(); };
   // The little 32°F tag rides on the line: the crossing nearest to where the tag already is.
   function moveTag() {
     if (!grid || !on || show < 0.5) { if (tagOn) { tag.remove(); tagOn = false; } return; }
@@ -272,7 +276,7 @@ export function createFreezeLine(map, { still = false, onStatus = () => {} } = {
     if (grid && fits(grid) && fresh(grid.fetched)) { if (asking) drop(); onStatus('ready'); return; }
     if (asking && fits(asking)) return; // already on its way
     const old = recall(fits); if (old) { drop(); grid = old; dirty = true; onStatus('ready'); wake(); return; }
-    const cool = failed + 45000 - Date.now(); if (cool > 0) { later(cool + 200); return; } // the service said no: leave it alone for a bit
+    const cool = rest - Date.now(); if (cool > 0) { later(cool + 200); return; } // the service said no: leave it alone for a bit
     const plan = planGrid(v); const n = plan.cols * plan.rows; const wait = holdFor(n);
     if (wait) { onStatus(wait > 61e3 ? 'error' : 'loading'); later(Math.min(wait + 200, 6e5)); return; }
     const paid = spend(n);
@@ -285,7 +289,8 @@ export function createFreezeLine(map, { still = false, onStatus = () => {} } = {
     } catch (e) {
       if (e instanceof TypeError) refund(n, paid); // no signal: the service never heard from us
       if (id !== job || e.name === 'AbortError') return;
-      asking = null; failed = Date.now(); console.warn('Freeze line:', e.message); onStatus('error'); later(46000);
+      asking = null; const nap = { hour: 10, day: 30 }[e.limit] * 60e3 || 45e3; rest = Date.now() + nap;
+      console.warn('Freeze line:', e.message); onStatus(nap > 45e3 ? 'limit' : 'error'); later(nap + 1000);
     }
   }
   let timer = 0;
@@ -298,6 +303,7 @@ export function createFreezeLine(map, { still = false, onStatus = () => {} } = {
     /** Show the line as it will be at this moment (unix seconds). glide: ease there instead of jumping. */
     setTime(sec, glide = true) { if (!asked) { asked = true; later(700); } goal = sec; if (!glide || still) at = sec; wake(); },
     setNight(f) { night = f; el.classList.toggle('night', f > 0.5); map.triggerRepaint(); },
+    retag,
     setOn(v) { on = v; if (v) later(0); wake(); },
     setWash(v) { wash = v; map.triggerRepaint(); },
     setInset(fn) { inset = fn; },

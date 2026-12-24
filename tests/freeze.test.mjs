@@ -24,6 +24,7 @@ function world({ storage = true, zoom = 7 } = {}) {
     setTimeout(() => {
       if (m === 'offline') return no(new TypeError('Failed to fetch'));
       if (m === 'busy') return ok({ ok: false, status: 429 });
+      if (m === 'full') return ok({ ok: false, status: 429, json: async () => ({ reason: 'Daily API request limit exceeded.' }) });
       const t0 = Math.floor(now / 36e5) * 3600 - 14 * 3600; const time = Array.from({ length: 76 }, (_, i) => t0 + i * 3600); const f = (x) => time.map(() => x);
       return ok({ ok: true, json: async () => la.map((a) => ({ hourly: { time, temperature_2m: f((42.5 - a) * 3), dew_point_2m: f(-4), wind_speed_10m: f(8), cloud_cover: f(50), shortwave_radiation: f(0), precipitation: f(0) } })) });
     }, m === 'offline' ? 50 : 1500);
@@ -63,6 +64,10 @@ test('far north and across the date line, small pans reuse the grid', async () =
     for (let k = 1; k < 5; k++) { w.look({ ...v, w: v.w + k * 0.01, e: v.e + k * 0.01 }); await w.run(65e3); }
     assert.equal(w.reqs.length, 1, JSON.stringify(v));
   }
+});
+test("when the day's free weather is used up, it asks only twice an hour", async () => {
+  const w = world(); w.mode = 'full'; const f = await w.line(); await w.run(5e3); assert.equal(w.said.at(-1), 'limit');
+  await w.run(125 * 60e3); assert.ok(w.reqs.length <= 5, String(w.reqs.length)); w.mode = 'ok'; await w.run(31 * 60e3); assert.ok(f.grid);
 });
 test('being offline costs nothing from the free allowance', async () => {
   const w = world(); w.mode = 'offline'; const f = await w.line(); await w.run(12 * 60e3); assert.ok(w.reqs.length > 5);

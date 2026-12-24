@@ -1,5 +1,5 @@
 // Live mode: address -> route -> hourly forecast along the route. All free, no keys.
-import { chunkRoute, gridKey, haversineMi, simplifyLine, matchBridges } from './geo.js';
+import { chunkRoute, chunkNamed, sharedWith, gridKey, haversineMi, simplifyLine, matchBridges } from './geo.js';
 import { isIceAlert, sortAlerts } from './alerts.js';
 import { roadTemps, iceChance } from './road.js';
 
@@ -7,15 +7,29 @@ const TIMEOUT_MS = 8000;
 const FORECAST_TIMEOUT_MS = 25000;
 const FORECAST_CACHE_MS = 15 * 60 * 1000;
 const FORECAST_KEEP_MS = 12 * 60 * 60 * 1000; // an older forecast is kept only for when there's no signal, and shown with its real age
-const ROUTES_KEPT = 6;
+const ROUTES_KEPT = 5;
+const FORECASTS_KEPT = 5;
 // One forecast about every 12 miles, so a long drive doesn't stretch one town's weather over 100 miles.
 const weatherPoints = (miles) => Math.max(10, Math.min(24, Math.round(miles / 12)));
+
+// The weather is free up to a limit per internet connection (a minute, an hour, a day). When it's reached, say so in
+// plain words and don't keep asking. `limit` tells the freeze line how long to leave it alone.
+export async function overLimit(res) {
+  const said = await Promise.resolve().then(() => res.json()).then((j) => String(j.reason), () => '');
+  const limit = /daily/i.test(said) ? 'day' : /hourly/i.test(said) ? 'hour' : 'minute';
+  return Object.assign(new Error({
+    day: 'The free weather service has reached today’s limit for your internet connection. Try mobile data, or try again tomorrow.',
+    hour: 'The free weather service has reached this hour’s limit for your internet connection. Try mobile data, or try again next hour.',
+    minute: 'The weather service is busy. Try again in a minute.',
+  }[limit]), { limit });
+}
 
 async function getJSON(url, what, timeoutMs = TIMEOUT_MS) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { signal: ctrl.signal });
+    if (res.status === 429 && what === 'Weather service') throw await overLimit(res);
     if (!res.ok) throw new Error(`${what} answered ${res.status}`);
     return await res.json();
   } catch (e) {
@@ -27,20 +41,96 @@ async function getJSON(url, what, timeoutMs = TIMEOUT_MS) {
   }
 }
 
-export async function route(a, b) {
-  if (haversineMi([a.lat, a.lon], [b.lat, b.lon]) < 0.1) throw new Error('Those are the same place. Pick a different destination.');
-  const key = `fl:route:v3:${a.lat.toFixed(4)},${a.lon.toFixed(4)}:${b.lat.toFixed(4)},${b.lon.toFixed(4)}`;
-  try { const hit = localStorage.getItem(key); if (hit) return JSON.parse(hit); } catch {}
-  const d = await getJSON(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&steps=true`, 'Route service')
+/* ---- Routes: the fastest way, and up to two others that are really different ---- */
+const pieces = (miles) => Math.max(12, Math.min(miles > 200 ? 60 : 40, Math.round(miles / 0.4)));
+
+// Valhalla's road names come as a list: ["I 90 East", "New York State Thruway"]. Say it the way the signs do.
+const NUMBER = /^(?:([A-Z]{1,3}|Highway|Route)[ -]?)?(\d{1,4}[A-Z]?)(?: (?:North|South|East|West))?$/;
+export function roadName(list, numbers = new Map()) {
+  let ref = ''; let base = '';
+  for (const n of list || []) {
+    const m = NUMBER.exec(n);
+    if (m) { if (!ref) ref = m[1] === 'I' ? `I-${m[2]}` : `${/^[A-Z]{1,3}$/.test(m[1] || '') ? m[1] : 'Hwy'} ${m[2]}`; } else if (!base) base = n;
+  }
+  if (!ref) ref = numbers.get(base) || '';
+  return ref && base ? `${base} (${ref})` : ref || base;
+}
+/** Some stretches come with only a road's name. If another stretch gives that name one number, and always the same one, use it. */
+export function roadNumbers(lists) {
+  const seen = new Map();
+  for (const l of lists) { const m = /^(.*) \((.+)\)$/.exec(roadName(l)); if (m) seen.set(m[1], seen.has(m[1]) && seen.get(m[1]) !== m[2] ? '' : m[2]); }
+  return seen;
+}
+
+/** The line on the map, packed the way Valhalla sends it: differences between points, in millionths of a degree. */
+export function unpackLine(str) {
+  const out = []; let i = 0; let lat = 0; let lon = 0;
+  const next = () => { let x = 0; let shift = 0; let b; do { b = str.charCodeAt(i++) - 63; x |= (b & 31) << shift; shift += 5; } while (b >= 32); return x & 1 ? ~(x >> 1) : x >> 1; };
+  while (i < str.length) { lat += next(); lon += next(); out.push([+(lat / 1e6).toFixed(5), +(lon / 1e6).toFixed(5)]); }
+  return out;
+}
+
+const SLOW_MS = 3500;
+const FAST_MPH = 57; // a highway you drive this fast on is a real highway: those are plowed and salted first
+async function fromValhalla(a, b) {
+  const ask = { locations: [a, b].map((p) => ({ lat: +p.lat.toFixed(6), lon: +p.lon.toFixed(6) })), costing: 'auto', alternates: 2, units: 'miles' };
+  const d = await getJSON(`https://valhalla1.openstreetmap.de/route?json=${encodeURIComponent(JSON.stringify(ask))}`, 'Route service');
+  const trips = [d.trip, ...(d.alternates || []).map((x) => x.trip)].filter((t) => t?.legs?.length);
+  const numbers = roadNumbers(trips.flatMap((t) => t.legs[0].maneuvers.map((m) => m.street_names)));
+  return trips.map((t) => {
+    const leg = t.legs[0]; const coords = unpackLine(leg.shape); const names = new Array(coords.length).fill(''); const fast = new Array(coords.length).fill(false);
+    let last = ''; let quick = 0;
+    for (const m of leg.maneuvers) {
+      last = roadName(m.street_names, numbers) || last; // a ramp without a name belongs to the road it leaves
+      const f = !!m.highway && m.length / (m.time / 3600) > FAST_MPH; if (f) quick += m.length;
+      names.fill(last, m.begin_shape_index, m.end_shape_index + 1); fast.fill(f, m.begin_shape_index, m.end_shape_index + 1);
+    }
+    const miles = t.summary.length;
+    return { miles, minutes: t.summary.time / 60, fast: miles ? quick / miles : 0, segments: chunkNamed(coords, names, pieces(miles), fast) };
+  });
+}
+async function fromOsrm(a, b) {
+  const d = await getJSON(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&steps=true&alternatives=true`, 'Route service')
     .catch((e) => { throw / answered 400/.test(e.message) ? new Error('There’s no road between those places.') : e; }); // it answers 400 when it finds no way
-  const r = d.routes?.[0];
-  if (!r) throw new Error('There’s no road between those places.');
-  const coords = r.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
-  const miles = r.distance / 1609.34;
-  const count = Math.max(12, Math.min(miles > 200 ? 60 : 40, Math.round(miles / 0.4)));
-  const out = { miles, minutes: r.duration / 60, segments: chunkRoute(coords, r.legs.flatMap((l) => l.steps), count) };
-  // 5 decimals is about a yard. Full precision tripled the size and could fill the phone's storage for this site.
-  for (const s of out.segments) s.coords = s.coords.map(([lat, lon]) => [+lat.toFixed(5), +lon.toFixed(5)]);
+  return (d.routes || []).map((r) => {
+    const miles = r.distance / 1609.34;
+    const segments = chunkRoute(r.geometry.coordinates.map(([lon, lat]) => [lat, lon]), r.legs.flatMap((l) => l.steps), pieces(miles));
+    for (const s of segments) { s.fast = /\bI-\d/.test(s.road); s.coords = s.coords.map(([lat, lon]) => [+lat.toFixed(5), +lon.toFixed(5)]); }
+    return { miles, minutes: r.duration / 60, fast: segments.reduce((x, s) => x + (s.fast ? s.miles : 0), 0) / (miles || 1), segments };
+  });
+}
+
+// Another way is worth showing when a real part of it is on other roads and it doesn't take far longer.
+// In town every street shares the same forecast, so a second way would only look like a choice.
+const NEAR_TRIP_MI = 8;
+export function otherWays([main, ...rest]) {
+  if (!main || main.miles < NEAR_TRIP_MI) return [];
+  const kept = [];
+  for (const r of rest) {
+    if (r.minutes > main.minutes * 1.5 + 10) continue;
+    const own = (from) => { const sh = sharedWith(r.segments, from.segments); return r.segments.reduce((x, s, i) => x + (sh[i] < 0 ? s.miles : 0), 0); };
+    if ([main, ...kept].every((k) => own(k) >= Math.max(2, r.miles * 0.12))) kept.push(r);
+  }
+  return kept.slice(0, 2);
+}
+
+/** Every way worth showing, fastest first. */
+export async function routes(a, b) {
+  if (haversineMi([a.lat, a.lon], [b.lat, b.lon]) < 0.1) throw new Error('Those are the same place. Pick a different destination.');
+  const key = `fl:route:v4:${a.lat.toFixed(4)},${a.lon.toFixed(4)}:${b.lat.toFixed(4)},${b.lon.toFixed(4)}`;
+  try { const hit = JSON.parse(localStorage.getItem(key)); if (Array.isArray(hit) && hit.length) return hit; } catch {}
+  // Valhalla first: it offers other ways far more often and its drive times are closer. OSRM is the backup, and takes the
+  // very long drives Valhalla turns down.
+  const some = (list) => { const ok = list.filter((r) => r.segments.length); if (!ok.length) throw new Error('There’s no road between those places.'); return ok; };
+  let done = false;
+  const first = fromValhalla(a, b).then((x) => { const r = some(x); done = true; return r; });
+  const backup = (async () => { // ask the backup as soon as the first one fails, or when it's slow to answer
+    await Promise.race([first.catch(() => {}), new Promise((r) => setTimeout(r, SLOW_MS))]);
+    return done ? first : some(await fromOsrm(a, b));
+  })();
+  const found = await Promise.any([first, backup]).catch((e) => { throw e.errors[1]; });
+  found.sort((x, y) => x.minutes - y.minutes);
+  const out = [found[0], ...otherWays(found)];
   pruneRoutes();
   try { localStorage.setItem(key, JSON.stringify(out)); } catch {}
   return out;
@@ -50,10 +140,32 @@ export async function route(a, b) {
 function pruneRoutes() {
   try {
     const keys = Object.keys(localStorage);
-    keys.filter((k) => /^fl:route:v[12]:|^fl:wx:v[12]:/.test(k)).forEach((k) => localStorage.removeItem(k));
-    keys.filter((k) => k.startsWith('fl:route:v3:')).slice(ROUTES_KEPT - 1).forEach((k) => localStorage.removeItem(k));
+    keys.filter((k) => /^fl:route:v[123]:|^fl:wx:v[12]:/.test(k)).forEach((k) => localStorage.removeItem(k));
+    keys.filter((k) => k.startsWith('fl:route:v4:')).slice(ROUTES_KEPT - 1).forEach((k) => localStorage.removeItem(k));
     keys.filter((k) => k.startsWith('fl:bridges:')).slice(60).forEach((k) => localStorage.removeItem(k));
   } catch {}
+}
+
+// The other ways use the main drive's forecast wherever they share its road, so the same road never shows two answers.
+// Only the stretches of their own ask for more weather.
+const NEAR_POINT_MI = 3;
+export function pointsForOthers(main, others, pts) {
+  const all = [...pts];
+  for (const r of others) {
+    const shared = sharedWith(r.segments, main);
+    const own = r.segments.filter((_, i) => shared[i] < 0);
+    const keys = [...new Set(own.map((s) => gridKey(s.mid)))].map((k) => k.split(',').map(Number));
+    const n = Math.min(keys.length, Math.max(3, Math.min(12, Math.round(own.reduce((x, s) => x + s.miles, 0) / 12))));
+    for (let i = 0; i < n; i++) {
+      const p = keys[n === 1 ? 0 : Math.round((i * (keys.length - 1)) / (n - 1))];
+      if (all.every((q) => haversineMi(p, q) >= NEAR_POINT_MI)) all.push(p);
+    }
+    r.segments.forEach((s, i) => {
+      if (shared[i] >= 0) { s.point = main[shared[i]].point; return; }
+      let best = Infinity; all.forEach((q, k) => { const d = haversineMi(s.mid, q); if (d < best) { best = d; s.point = k; } });
+    });
+  }
+  return all;
 }
 
 function sampleWeatherPoints(segments) {
@@ -86,13 +198,14 @@ function sampleWeatherPoints(segments) {
 
 function pruneForecastCache() {
   try {
-    const now = Date.now();
+    const now = Date.now(); const kept = [];
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
       if (!k || !k.startsWith('fl:wx:v3:')) continue;
       const row = JSON.parse(localStorage.getItem(k) || 'null');
-      if (!row || now - row.ts > FORECAST_KEEP_MS) localStorage.removeItem(k);
+      if (!row || now - row.ts > FORECAST_KEEP_MS) localStorage.removeItem(k); else kept.push([row.ts, k]);
     }
+    kept.sort((x, y) => y[0] - x[0]).slice(FORECASTS_KEPT - 1).forEach(([, k]) => localStorage.removeItem(k));
   } catch {}
 }
 
@@ -106,8 +219,8 @@ async function fetchWeatherRaw(pts) {
   try {
     return await fetchOne(pts);
   } catch (err) {
-    if (pts.length <= 5) throw err;
-    // Retry sequentially in smaller 5-point batches to avoid Open-Meteo timeouts/429s on wide routes.
+    if (pts.length <= 5 || err.limit) throw err; // over the limit: asking again only makes you wait
+    // Retry sequentially in smaller 5-point batches, in case one big answer timed out.
     const out = [];
     for (let i = 0; i < pts.length; i += 5) {
       if (i > 0) await new Promise((r) => setTimeout(r, 1000));
@@ -117,8 +230,8 @@ async function fetchWeatherRaw(pts) {
   }
 }
 
-export async function forecast(segments, { force = false } = {}) {
-  const pts = sampleWeatherPoints(segments);
+export async function forecast(segments, { force = false, others = [] } = {}) {
+  const pts = pointsForOthers(segments, others, sampleWeatherPoints(segments));
   const cacheKey = `fl:wx:v3:${pts.map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';')}`;
   let w = null; let old = false;
   let fetched = Date.now(); // the real age of the forecast, even when it comes from the cache

@@ -38,8 +38,10 @@ function namesPerVertex(coords, steps) {
  * coords: [[lat, lon], ...]. steps: OSRM steps (geojson geometry) for road names.
  * Returns [{ coords, miles, road, mid: [lat, lon], startMi }]
  */
-export function chunkRoute(coords, steps, count) {
-  const names = namesPerVertex(coords, steps);
+export const chunkRoute = (coords, steps, count) => chunkNamed(coords, namesPerVertex(coords, steps), count);
+
+/** The same, when the road under each point is already known. fast[i]: point i is on a highway built for speed. */
+export function chunkNamed(coords, names, count, fast = null) {
   const cum = [0];
   for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversineMi(coords[i - 1], coords[i]));
   const total = cum[cum.length - 1];
@@ -56,9 +58,82 @@ export function chunkRoute(coords, steps, count) {
     const tally = {};
     for (let v = start; v <= i; v++) if (names[v]) tally[names[v]] = (tally[names[v]] || 0) + 1;
     const road = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Unnamed road';
-    segments.push({ coords: seg, miles, road, mid: seg[Math.floor(seg.length / 2)], startMi: cum[start] });
+    const s = { coords: seg, miles, road, mid: seg[Math.floor(seg.length / 2)], startMi: cum[start] };
+    if (fast) { let n = 0; for (let v = start; v <= i; v++) n += fast[v] ? 1 : 0; s.fast = n * 2 > i - start + 1; }
+    segments.push(s);
   }
   return segments.filter((s) => s.coords.length >= 2 && s.miles > 0);
+}
+
+// ---- More than one way to go ----
+const METERS = 111320;
+/**
+ * Which stretches of one route run on the same road as another route.
+ * Returns, for each of `segments`, the index of the stretch of `other` it shares, or -1 where it goes its own way.
+ */
+export function sharedWith(segments, other, nearM = 45) {
+  if (!segments.length || !other.length) return segments.map(() => -1);
+  const kx = METERS * Math.cos((segments[0].mid[0] * Math.PI) / 180);
+  const boxes = other.map((s) => { // skip whole stretches that are nowhere near before looking at every bend
+    let [a, b, c, d] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [y, x] of s.coords) { a = Math.min(a, y); b = Math.max(b, y); c = Math.min(c, x); d = Math.max(d, x); }
+    return [a - nearM / METERS, b + nearM / METERS, c - nearM / kx, d + nearM / kx];
+  });
+  const on = ([lat, lon]) => {
+    for (let k = 0; k < other.length; k++) {
+      const [a, b, c, d] = boxes[k]; if (lat < a || lat > b || lon < c || lon > d) continue;
+      const L = other[k].coords;
+      for (let i = 1; i < L.length; i++) {
+        const ax = (L[i - 1][1] - lon) * kx; const ay = (L[i - 1][0] - lat) * METERS; const dx = (L[i][1] - L[i - 1][1]) * kx; const dy = (L[i][0] - L[i - 1][0]) * METERS;
+        const len2 = dx * dx + dy * dy; const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+        if (Math.hypot(ax + t * dx, ay + t * dy) <= nearM) return k;
+      }
+    }
+    return -1;
+  };
+  return segments.map((s) => {
+    const n = s.coords.length; const hits = [0.2, 0.5, 0.8].map((f) => on(s.coords[Math.round((n - 1) * f)])).filter((k) => k >= 0);
+    return hits.length > 1 ? hits[hits.length >> 1] : -1;
+  });
+}
+
+/** How far a spot is from a route's line, in miles. */
+export function milesOff([lat, lon], segments) {
+  const kx = Math.cos((lat * Math.PI) / 180); let best = Infinity;
+  for (const { coords: L } of segments) for (let i = 1; i < L.length; i++) {
+    const ax = (L[i - 1][1] - lon) * kx; const ay = L[i - 1][0] - lat; const dx = (L[i][1] - L[i - 1][1]) * kx; const dy = L[i][0] - L[i - 1][0];
+    const len2 = dx * dx + dy * dy; const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best * (METERS / 1609.344);
+}
+
+/** The longest unbroken stretch where a route goes its own way: { from, to, miles } (indexes, both ends in), or null. */
+export function ownStretch(segments, shared) {
+  let best = null; let run = null;
+  segments.forEach((s, i) => {
+    if (shared[i] >= 0) { run = null; return; }
+    run = run ? { from: run.from, to: i, miles: run.miles + s.miles } : { from: i, to: i, miles: s.miles };
+    if (!best || run.miles > best.miles) best = run;
+  });
+  return best;
+}
+
+/** The number on the signs if the road has one ("I-90", "US 20"), else its name. */
+export const roadRef = (name) => (name.match(/\(([^()]+)\)\s*$/)?.[1] || name).split(' / ')[0].trim();
+
+/** What to call two ways to the same place: the road each spends the most miles on where they differ. */
+export function wayNames(a, b, shA, shB) {
+  const own = (segs, sh) => {
+    const m = new Map(); segs.forEach((s, i) => { if (sh[i] < 0 && s.road !== 'Unnamed road') { const r = roadRef(s.road); m.set(r, (m.get(r) || 0) + s.miles); } });
+    return [...m].sort((x, y) => y[1] - x[1]).map((x) => x[0]);
+  };
+  const [A, B] = [own(a, shA), own(b, shB)];
+  if (A[0] && B[0] && A[0] !== B[0]) return [A[0], B[0]];
+  // Both mostly on I-90? Then say the road only one of them uses.
+  const onlyB = B.find((n) => !A.includes(n)); if (onlyB) return [A[0] || 'Fastest way', onlyB];
+  const onlyA = A.find((n) => !B.includes(n)); if (onlyA) return [onlyA, B[0] || 'Other way'];
+  return ['Fastest way', 'Other way'];
 }
 
 // Round a point to the weather grid we query (~1 km), so nearby segments share one forecast.

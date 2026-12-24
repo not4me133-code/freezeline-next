@@ -1,7 +1,7 @@
 // Opens the app when there's no signal. Always tries the network first, so an update is never hidden behind an old copy.
 // Weather, routes and searches are not kept here: the app stores your last forecast itself and shows its real age.
-const CACHE = 'freezeline-v3';
-const SHELL = ['./', 'css/app.css', 'css/font.css', 'js/app.js', 'js/map.js', 'js/ride.js', 'js/sun.js', 'js/live.js', 'js/geo.js', 'js/risk.js', 'js/alerts.js', 'js/road.js', 'js/road-model.js', 'js/freeze.js', 'js/air.js', 'js/sensors.js', 'icon.svg', 'manifest.webmanifest'];
+const CACHE = 'freezeline-v4';
+const SHELL = ['./', 'css/app.css', 'css/font.css', 'js/app.js', 'js/map.js', 'js/ride.js', 'js/sun.js', 'js/live.js', 'js/geo.js', 'js/risk.js', 'js/alerts.js', 'js/road.js', 'js/road-model.js', 'js/freeze.js', 'js/air.js', 'js/sensors.js', 'js/units.js', 'js/handoff.js', 'icon.svg', 'manifest.webmanifest'];
 const LIB = 'https://unpkg.com/maplibre-gl@5.6.0/';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {})); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

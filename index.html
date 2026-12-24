@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="color-scheme" content="light dark">
   <script>
-    // Set the theme before first paint. Light is the default; dark only if the user picked it (moon button or ?theme=dark).
+    // Set the theme before first paint. Light is the default; dark only if the user picked it (Settings or ?theme=dark).
     (() => { try { const t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('fl:theme'); document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'; } catch (e) {} })();
   </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -23,24 +23,21 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 4.03 11.6l4.43 4.43 1.41-1.41-4.43-4.43A6.5 6.5 0 0 0 10.5 4Zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z" fill="currentColor"/></symbol>
     <symbol id="i-car" viewBox="0 0 24 24"><path d="M6.6 6.2A2 2 0 0 1 8.5 5h7a2 2 0 0 1 1.9 1.2L19 10h.5A1.5 1.5 0 0 1 21 11.5V17h-2v1.5a1 1 0 0 1-2 0V17H7v1.5a1 1 0 0 1-2 0V17H3v-5.5A1.5 1.5 0 0 1 4.5 10H5l1.6-3.8ZM8.5 7l-1.3 3h9.6l-1.3-3h-7ZM7 12.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Zm10 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z" fill="currentColor"/></symbol>
-    <symbol id="i-plow" viewBox="0 0 24 24"><path d="M9 6h5.5a1 1 0 0 1 .9.6L17 10h3a1 1 0 0 1 1 1v5h-1.6a2.5 2.5 0 0 0-4.8 0H10.4a2.5 2.5 0 0 0-4.8 0H5v-5a1 1 0 0 1 1-1h2V7a1 1 0 0 1 1-1Zm1 2v2h4.8l-1-2H10ZM1 9.5 4 11v6l-3 1.5v-9ZM8 15.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm9 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z" fill="currentColor"/></symbol>
-    <symbol id="i-snow" viewBox="0 0 24 24"><path d="M11 2h2v4.6l2.3-2.3 1.4 1.4L13 9.4V11h1.6l3.7-3.7 1.4 1.4-2.3 2.3H22v2h-4.6l2.3 2.3-1.4 1.4-3.7-3.7H13v1.6l3.7 3.7-1.4 1.4-2.3-2.3V22h-2v-4.6l-2.3 2.3-1.4-1.4 3.7-3.7V13H9.4l-3.7 3.7-1.4-1.4L6.6 13H2v-2h4.6L4.3 8.7l1.4-1.4L9.4 11H11V9.4L7.3 5.7l1.4-1.4L11 6.6V2Z" fill="currentColor"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 1.5 21h21L12 3Zm-1 6h2v6h-2V9Zm0 8h2v2h-2v-2Z" fill="currentColor"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="m9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 11-11-1.4-1.4-9.6 9.6Z" fill="currentColor"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5Z" fill="currentColor"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7V5Zm6 0h4v14h-4V5Z" fill="currentColor"/></symbol>
     <symbol id="i-target" viewBox="0 0 24 24"><path d="M11 2h2v2.07A8 8 0 0 1 19.93 11H22v2h-2.07A8 8 0 0 1 13 19.93V22h-2v-2.07A8 8 0 0 1 4.07 13H2v-2h2.07A8 8 0 0 1 11 4.07V2Zm1 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm0 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z" fill="currentColor"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" fill="currentColor"/></symbol>
     <symbol id="i-locate" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06ZM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z" fill="currentColor"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12.3 2a10 10 0 1 0 9.7 12.4A8 8 0 0 1 12.3 2Z" fill="currentColor"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM11 1h2v3h-2V1Zm0 19h2v3h-2v-3ZM1 11h3v2H1v-2Zm19 0h3v2h-3v-2ZM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1Zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1ZM18.4 4.2l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1ZM6.3 16.3l1.4 1.4-2.1 2.1-1.4-1.4 2.1-2.1Z" fill="currentColor"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6 6.4 5Z" fill="currentColor"/></symbol>
     <symbol id="i-origin" viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z" fill="currentColor"/></symbol>
+    <symbol id="i-end" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="currentColor"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 2.6 7.3 7.3l1.4 1.4L11 6.4V15h2V6.4l2.3 2.3 1.4-1.4L12 2.6ZM5 11h3v2H6v7h12v-7h-2v-2h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z" fill="currentColor"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4L2.8 9.6l6.4-.9L12 2.8Zm0 4.6-1.5 3.1-3.4.5 2.5 2.4-.6 3.4 3-1.6 3 1.6-.6-3.4 2.5-2.4-3.4-.5L12 7.4Z" fill="currentColor"/></symbol>
     <symbol id="i-star-on" viewBox="0 0 24 24"><path d="m12 2.8 2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4L2.8 9.6l6.4-.9L12 2.8Z" fill="currentColor"/></symbol>
     <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 4 4 8h3v9h2V8h3L8 4Zm8 16 4-4h-3V7h-2v9h-3l4 4Z" fill="currentColor"/></symbol>
-    <symbol id="i-line" viewBox="0 0 24 24"><path d="M2.5 15.5c2.6 0 2.9-7 6.2-7s3.3 7 6.6 7 3.6-7 6.2-7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-go" viewBox="0 0 24 24"><path d="M12 2.5 4.6 20.4l.8.8 6.6-2.9 6.6 2.9.8-.8L12 2.5Z" fill="currentColor"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.41 1.41A9 9 0 1 0 13 3Zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8H12Z" fill="currentColor"/></symbol>
   </svg>
 
@@ -67,7 +64,7 @@
         <ul id="from-list" class="suggest" role="listbox" aria-label="Starting point suggestions" hidden></ul>
       </div>
       <div class="field">
-        <svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg>
+        <svg class="ico" aria-hidden="true"><use href="#i-end"/></svg>
         <label for="to">To</label>
         <input id="to" name="to" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="to-list" autocomplete="off" spellcheck="false" placeholder="Search for a place or address">
         <ul id="to-list" class="suggest" role="listbox" aria-label="Destination suggestions" hidden></ul>
@@ -78,24 +75,19 @@
       <section class="saved" id="saved" aria-labelledby="saved-h" hidden><h3 id="saved-h">Saved drives</h3><ul id="saved-list"></ul></section>
       <p class="status" id="status" role="status" aria-live="polite"></p>
     </form>
-    <nav class="chips" aria-label="Views">
-      <button type="button" class="chip" data-view="commute" aria-pressed="true"><svg class="ico"><use href="#i-car"/></svg>Drivers</button>
-      <button type="button" class="chip" data-view="plow" aria-pressed="false"><svg class="ico"><use href="#i-plow"/></svg>Plow crews</button>
-    </nav>
   </header>
 
   <div class="fabs">
-    <button type="button" class="fab" id="theme" aria-label="Switch to dark map"><svg class="ico"><use href="#i-moon"/></svg></button>
-    <button type="button" class="fab" id="line" aria-pressed="true" aria-label="Freeze line"><svg class="ico"><use href="#i-line"/></svg></button>
-    <button type="button" class="fab" id="recenter" aria-label="Show the whole route"><svg class="ico"><use href="#i-target"/></svg></button>
+    <button type="button" class="fab" id="recenter" aria-label="Show the whole route" hidden><svg class="ico"><use href="#i-target"/></svg></button>
   </div>
 
   <main class="sheet" id="sheet" data-state="peek" aria-label="Ice forecast">
     <button type="button" class="grip" id="grip" aria-label="Show more" aria-expanded="false"><span></span></button>
+    <button type="button" class="stale" id="stale" hidden></button>
     <div class="nws-alert" id="nws-alert" role="status" aria-live="polite" hidden></div>
     <div class="empty-state" id="empty" hidden>
       <h2>Black ice is invisible.<br>Check your drive first.</h2>
-      <p>FreezeLine looks at every mile of your route, hour by hour, for the next 36 hours, and shows where ice is likely.</p>
+      <p>FreezeLine checks your whole route, hour by hour, for the next 36 hours, and shows where ice is likely.</p>
       <button type="button" class="primary" id="empty-search"><svg class="ico"><use href="#i-search"/></svg>Where are you driving?</button>
       <ul class="saved-empty" id="saved-empty"></ul>
       <div class="line-box">
@@ -103,37 +95,29 @@
         <p><b id="line-when">Right now</b><span id="line-note" aria-live="polite">Loading the live freeze line…</span></p>
         <input type="range" id="line-range" min="0" max="36" step="any" value="0" aria-label="Hours from now">
       </div>
+      <div class="seg" role="group" aria-label="Units"><button type="button" data-units="us" aria-pressed="true">°F, miles</button><button type="button" data-units="metric" aria-pressed="false">°C, km</button></div>
     </div>
-    <div class="verdict" id="verdict" aria-live="polite"><span class="badge" id="badge"></span><p class="verdict-title" id="v-title"></p><p class="verdict-sub" id="v-sub"></p></div>
-    <div class="reco" id="reco" hidden><svg class="ico" id="reco-ico"><use href="#i-check"/></svg><span id="reco-text"></span><button type="button" class="reco-btn" id="reco-btn" hidden></button></div>
+    <p class="as" id="as" hidden>Plow crew view<button type="button" class="link" data-view="commute">Back to your drive</button></p>
+    <div class="verdict" id="verdict" aria-live="polite"><p class="verdict-title" id="v-title"></p><p class="verdict-sub" id="v-sub"></p></div>
+    <p class="tip" id="tip" hidden></p>
 
-    <div class="leave">
-      <div class="legs" id="legs">
-        <button type="button" class="leg" data-leg="0" aria-pressed="true"><span class="leg-label" id="leave-label">Leave</span><span class="when" id="when"></span><span class="leg-risk" id="risk-out"></span></button>
-        <button type="button" class="leg" data-leg="1" aria-pressed="false"><span class="leg-label">Drive back</span><span class="when" id="when-back"></span><span class="leg-risk" id="risk-back"></span></button>
-        <button type="button" class="play" id="play" aria-label="Play through the hours"><svg class="ico"><use href="#i-play"/></svg></button>
-      </div>
-      <div class="chart" id="chart">
-        <span class="rail" id="rail" aria-hidden="true"></span>
-        <div class="bars-wrap">
-          <canvas class="grid" id="grid" aria-hidden="true"></canvas>
-          <div class="bars" id="bars" aria-hidden="true"></div>
-          <span class="playhead" id="playhead" aria-hidden="true"></span>
-          <span class="tip" id="tip" hidden></span>
-          <input type="range" id="hour" min="0" max="23" step="1" value="0" aria-label="Departure time">
-        </div>
+    <div class="leave" id="leave">
+      <div class="go"><p><span id="leave-label">Leave</span> <b class="when" id="when"></b><span id="arrive"></span></p><button type="button" class="link" id="back">Drive back</button></div>
+      <div class="time" id="time">
+        <div class="bars" id="bars" aria-hidden="true"></div>
+        <span class="thumb" id="playhead" aria-hidden="true"></span>
+        <input type="range" id="hour" min="0" max="23" step="1" value="0" aria-label="Departure time">
       </div>
       <div class="ticks" id="ticks" aria-hidden="true"></div>
-      <p class="how" id="how"></p>
-      <p class="legend" id="legend"><span><i class="dot" style="background:var(--l0)"></i>Low</span><span><i class="dot" style="background:var(--l1)"></i>Watch</span><span><i class="dot" style="background:var(--l2)"></i>Ice</span><span id="legend-na" hidden><i class="dot" style="background:var(--faint)"></i>No data</span><button type="button" class="fresh" id="fresh" hidden><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span></span></button></p>
     </div>
 
+    <button type="button" class="other" id="other" hidden><span class="other-name"></span><span class="other-ice"></span><span class="other-go" aria-hidden="true">Switch</span></button>
+
     <div class="acts" id="acts">
-      <button type="button" class="act act-main" id="ride"><svg class="ico"><use href="#i-car"/></svg>Drive it in 3D</button>
-      <button type="button" class="act" id="share"><svg class="ico"><use href="#i-share"/></svg>Share</button>
-      <button type="button" class="act" id="save" aria-pressed="false"><svg class="ico"><use href="#i-star"/></svg><span>Save</span></button>
+      <button type="button" class="act act-main" id="ride"><svg class="ico"><use href="#i-car"/></svg>Drive in 3D</button>
+      <a class="act" id="gmaps" aria-label="Open in Google Maps" href="https://www.google.com/maps" target="_blank" rel="noopener"><svg class="ico"><use href="#i-go"/></svg>Google Maps</a>
     </div>
-    <h2 class="list-title" id="list-title">On your route</h2>
+    <div class="list-head"><h2 class="list-title" id="list-title">On your route</h2><button type="button" class="link" id="plow" data-view="plow">Plow crew view</button></div>
     <ol class="rows" id="rows"></ol>
     <section class="sensors" id="sensors" aria-labelledby="sensors-h" hidden>
       <h2 class="list-title" id="sensors-h">Road sensors right now</h2>
@@ -141,8 +125,19 @@
       <ul id="sensor-list"></ul>
     </section>
 
+    <div class="more" id="more">
+      <button type="button" id="save" aria-pressed="false"></button>
+      <button type="button" id="share"><svg class="ico"><use href="#i-share"/></svg>Share</button>
+      <button type="button" class="fresh" id="fresh" hidden><span></span></button>
+    </div>
+
     <footer class="fine">
-      <p>Ice chances are a forecast, not a measurement. Low risk is not a guarantee. Check your state 511 road report before you drive.</p>
+      <details class="settings" id="settings"><summary>Settings<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></summary>
+        <div class="set"><span>Units</span><div class="seg" role="group" aria-label="Units"><button type="button" data-units="us" aria-pressed="true">°F, miles</button><button type="button" data-units="metric" aria-pressed="false">°C, km</button></div></div>
+        <div class="set"><span>Map</span><div class="seg" role="group" aria-label="Map"><button type="button" data-tone="light" aria-pressed="true">Light</button><button type="button" data-tone="dark" aria-pressed="false">Dark</button></div></div>
+        <div class="set"><span>Freeze line<small>Blue, where roads hit <span data-freezing>32°F</span></small></span><div class="seg" role="group" aria-label="Freeze line"><button type="button" data-line="1" aria-pressed="true">On</button><button type="button" data-line="0" aria-pressed="false">Off</button></div></div>
+      </details>
+      <p>Ice chances are a forecast, not a measurement. Low risk is not a guarantee. Check your 511 road report before you drive.</p>
       <p><a href="#about" id="about-link">How FreezeLine works</a> · <a href="#privacy" id="privacy-link">Privacy &amp; safety</a></p>
     </footer>
   </main>
@@ -177,20 +172,22 @@
     <h3>How often is it right?</h3>
     <p>Once it was finished, we tested it on 57 highway spots it had never seen, in 13 states, through last winter, using only the forecast from the day before. 46 of them also report what is on the road.</p>
     <ul class="proof">
-      <li><b>2.8°F</b> average miss on road temperature near freezing. Using air and ground forecasts alone missed by 4.6°F.</li>
+      <li><b data-gap="2.76">2.8°F</b> average miss on road temperature near freezing. Using air and ground forecasts alone missed by <span data-gap="4.59">4.6°F</span>.</li>
       <li><b>75%</b> of the hours when sensors reported ice or snow were flagged. The older rules flagged 65%.</li>
       <li><b>Half</b> the time it said “ice likely”, the sensor reported ice or snow (50.7%). The older rules were at 45.9%.</li>
       <li><b>4.4%</b> of the time it said “low”, there was ice anyway. That is why low never means none.</li>
     </ul>
     <p>Sensors that were clearly broken were left out. It knows US highways best. Side streets, bridges and shaded curves can be colder, and it can't see plows or salt.</p>
     <h3>The blue line</h3>
-    <p>The freeze line is where roads cross 32°F. It moves as you change the time. It is drawn from a grid of forecast points, so use it for the big picture and your route's colors for your drive. Numbers in circles are live readings from state road sensors, where states share them.</p>
+    <p>The freeze line is where roads cross <span data-freezing>32°F</span>. It moves as you change the time. It is drawn from a grid of forecast points, so use it for the big picture and your route's colors for your drive. Numbers in circles are live readings from state road sensors, where states share them.</p>
+    <h3>Two ways to go</h3>
+    <p>When there is another sensible way to go, it sits under the time slider with its own ice for the hour you'd leave. Tap Switch to take it. The forecast doesn't know which roads have been plowed or salted, and highways are usually done first, so a small road with a little less ice can still be the worse choice.</p>
     <h3 id="safety">Use your own judgment</h3>
     <p>FreezeLine estimates ice risk from weather forecasts. Forecasts can be wrong, and ice can form where none was predicted. Always drive for the conditions you see, and follow official warnings and road closures. It is not an emergency service: in an emergency, call 911.</p>
     <h3 id="privacy">Your privacy</h3>
-    <p>No account and no tracking. Your theme, your last trip, its forecast and any drives you save stay only on this device. If you start from your location, the app shows and shares your town, never your street. A link you share contains both places, so only people you send it to see them. To get your forecast, the places and route you check are sent to the free services that power the app (Esri place search, Open-Meteo, OSRM, OpenStreetMap Overpass for bridge detection, the US National Weather Service for winter alerts, and the Iowa Environmental Mesonet for road sensors, which only learns the states you cross), which see them the way any website sees a visit. FreezeLine has no server of its own and keeps nothing.</p>
+    <p>No account and no tracking. Your theme, your units, your last trip, its forecast and any drives you save stay only on this device. If you start from your location, the app shows and shares your town, never your street. A link you share contains both places, so only people you send it to see them. To get your forecast, the places and route you check are sent to the free services that power the app (Esri place search, Open-Meteo, the FOSSGIS route planner with OSRM as backup, OpenStreetMap Overpass for bridge detection, the US National Weather Service for winter alerts, and the Iowa Environmental Mesonet for road sensors, which only learns the states you cross), which see them the way any website sees a visit. Tapping Google Maps opens Google with your start, your destination and sometimes one point on the road you picked. FreezeLine has no server of its own and keeps nothing.</p>
     <p><button type="button" class="text-btn forget" id="forget">Forget my drives</button></p>
-    <p>Data: Open-Meteo (CC BY 4.0), US National Weather Service (api.weather.gov), routes from OSRM and OpenStreetMap contributors, bridge lookups via Overpass API, live road sensors from state transportation departments via the Iowa Environmental Mesonet (Iowa State University), place search from Esri, with Open-Meteo and Nominatim (OpenStreetMap) as backup, map from OpenFreeMap and OpenMapTiles.</p>
+    <p>Data: Open-Meteo (CC BY 4.0), US National Weather Service (api.weather.gov), routes from Valhalla (hosted by FOSSGIS) and OSRM, on roads mapped by OpenStreetMap contributors, bridge lookups via Overpass API, live road sensors from state transportation departments via the Iowa Environmental Mesonet (Iowa State University), place search from Esri, with Open-Meteo and Nominatim (OpenStreetMap) as backup, map from OpenFreeMap and OpenMapTiles.</p>
     <form method="dialog"><button class="primary">Got it</button></form>
   </dialog>
 
