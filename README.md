@@ -26,14 +26,15 @@ Black ice depends on the road, not the air. Two small neural networks, trained f
 1. The hourly forecast (air, dew point, wind, cloud, sun, precipitation) becomes a **road temperature**.
 2. Road temperature plus recent rain, snow and damp air becomes a **chance of ice**.
 
-They learned from pavement sensors on 187 US highway spots over one winter (137 of them also report ice). The final exam was 57 spots they had never seen, in a winter they had never seen, using only the forecast made the day before:
+They learned from pavement sensors on 187 US highway spots over one winter (137 of them also report ice). The final exam was 136 spots they had never seen, in a winter they had never seen, using only the forecast made the day before:
 
 | | Hand-written rules | Trained model |
 |---|---|---|
-| Average miss on road temperature, near freezing | 4.6°F | **2.8°F** |
-| Icy hours flagged | 65% | **75%** |
-| Hours without ice flagged anyway | 22% | **21%** |
-| Ice was there when it said "low" | 6.3% | **4.4%** |
+| Average miss on road temperature, near freezing | 4.5°F | **2.8°F** |
+| Icy hours flagged | 62.6% | **72.6%** |
+| Hours without ice flagged anyway | 21.6% | **19.9%** |
+| Ice was there when it said "ice likely" | 48.3% | **54%** |
+| Ice was there when it said "low" | 7% | **5.1%** |
 
 | Level | When |
 |---|---|

@@ -1,0 +1,91 @@
+{
+ "test": {
+  "winter": "Dec 1, 2025 to Mar 15, 2026",
+  "lead": "forecast made the day before",
+  "roads": 57,
+  "states": 13,
+  "hours": 138749,
+  "roadsWithSurfaceState": 46
+ },
+ "temperature": {
+  "old": {
+   "avgErrorF": 5.61,
+   "avgErrorNearFreezingF": 4.59,
+   "rightSideOf32Pct": 74.4
+  },
+  "road": {
+   "avgErrorF": 3.5,
+   "avgErrorNearFreezingF": 2.76,
+   "rightSideOf32Pct": 81.2
+  }
+ },
+ "ice": {
+  "old": {
+   "iceHours": 13355,
+   "otherHours": 91239,
+   "iceWarned": 64.5,
+   "iceRed": 25.1,
+   "falseWarned": 22.1,
+   "falseRed": 4.3,
+   "iceWhenRed": 45.9,
+   "iceWhenLow": 6.3
+  },
+  "now": {
+   "iceHours": 13355,
+   "otherHours": 91239,
+   "iceWarned": 75,
+   "iceRed": 38.7,
+   "falseWarned": 20.8,
+   "falseRed": 5.5,
+   "iceWhenRed": 50.7,
+   "iceWhenLow": 4.4
+  }
+ },
+ "chances": [
+  {
+   "said": 2.6,
+   "happened": 3.3,
+   "hours": 67531
+  },
+  {
+   "said": 14.4,
+   "happened": 15.3,
+   "hours": 13658
+  },
+  {
+   "said": 24.7,
+   "happened": 25.7,
+   "hours": 7715
+  },
+  {
+   "said": 34.7,
+   "happened": 34.4,
+   "hours": 5505
+  },
+  {
+   "said": 44.8,
+   "happened": 40.1,
+   "hours": 4107
+  },
+  {
+   "said": 54.7,
+   "happened": 49.5,
+   "hours": 2500
+  },
+  {
+   "said": 64.7,
+   "happened": 56.1,
+   "hours": 1808
+  },
+  {
+   "said": 74.4,
+   "happened": 68.8,
+   "hours": 1472
+  },
+  {
+   "said": 81.7,
+   "happened": 84.6,
+   "hours": 298
+  }
+ ]
+}

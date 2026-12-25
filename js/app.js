@@ -77,7 +77,7 @@ const PLAIN = {
   'No data': 'No forecast',
 };
 const say = (r) => PLAIN[r.short] || r.short;
-// The learned chance of ice, to the nearest 5%. In the final test, hours given about 35% had ice 34% of the time.
+// The learned chance of ice, to the nearest 5%. In the final test, hours given about 35% had ice 36% of the time.
 // Freezing rain is always red, whatever the network says, so it gets words instead of a number.
 const pct = (r) => (r.chance == null || (r.level === HIGH && r.chance < LIKELY) ? null : r.chance < 0.05 ? 'Under 5%' : `${r.level === 0 ? 5 * Math.floor(r.chance * 20) : Math.min(r.level === 1 ? 35 : 95, Math.round(r.chance * 20) * 5)}%`);
 // What this stretch's own forecast says around the time you reach it.

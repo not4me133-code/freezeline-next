@@ -11,31 +11,37 @@ Two small neural networks, trained from scratch in numpy, that run in the browse
 - **What was forecast:** Open-Meteo's archive of forecasts made the day before, so the networks learn from the same kind of forecast the app uses.
 - **Training:** Dec 1, 2024 to Mar 15, 2025. 187 roads for temperature. 137 of them also report ice well enough to learn from.
 - **First test:** Dec 1, 2025 to Mar 15, 2026, on 69 different roads. Never trained on, but we looked at these scores while building, so they are not the result we quote (`results-first-test.json`).
-- **Final exam:** the same winter on 57 more roads in 13 states, picked by `exam/pick.mjs` after the networks and cut-offs were frozen, all more than 15 km from every road used before. 46 of them report ice. Scored once.
+- **Final exam:** the same winter on 136 more roads in 14 states, picked at random after the networks and cut-offs were frozen, all more than 15 km from every road used before. 110 of them report ice. It came in two parts, each scored once: 57 roads (`exam/`), then 79 more (`exam2/`) when we tested a new model. The results below are both parts together. Each part alone is in `results-exam1.json` and `results-exam2.json`.
 
 ## Final exam results (`results.json`)
 
 | | Before | Now |
 |---|---|---|
-| Road temperature, average miss near freezing | 4.6°F | **2.8°F** |
-| Right side of 32°F, near freezing | 74% | **81%** |
-| Hours with ice that were flagged | 65% | **75%** |
-| Hours with ice shown red | 25.1% | **38.7%** |
-| Hours without ice that were flagged | 22% | **21%** |
-| Hours without ice shown red | **4.3%** | 5.5% |
-| Ice was there when the app said "ice likely" | 45.9% | **50.7%** |
-| Ice was there when the app said "low" | 6.3% | **4.4%** |
+| Road temperature, average miss near freezing | 4.5°F | **2.8°F** |
+| Right side of 32°F, near freezing | 74.2% | **80.7%** |
+| Hours with ice that were flagged | 62.6% | **72.6%** |
+| Hours with ice shown red | 24.5% | **38%** |
+| Hours without ice that were flagged | 21.6% | **19.9%** |
+| Hours without ice shown red | **4.2%** | 5.1% |
+| Ice was there when the app said "ice likely" | 48.3% | **54%** |
+| Ice was there when the app said "low" | 7% | **5.1%** |
 
 "Before" is the hand-written rules FreezeLine used first, scored on the same hours. They are still the fallback when a forecast is missing something.
 
-The chances are close to what happens: hours given about 25% had ice 26% of the time, and 35% had it 34%. Higher up it is a little too sure: 45% said, 40% happened; 65% said, 56% happened.
+The chances are close to what happens: hours given about 25% had ice 26% of the time, 35% had it 36%, and 45% had it 43%. High up it is a little too sure (65% said, 60% happened). Low down it is a little too relaxed (14% said, 18% happened).
+
+The second part of the exam was harder than the first: 71% of icy hours flagged, against 75%. That is why we quote both together and not the first alone.
+
+## More roads didn't help
+
+We trained again on 419 roads and two winters, more than twice the data, and wrote down what would count as a win before scoring it. On the 79 new exam roads it flagged more ice (80.5% against 71%), but mostly by flagging more of everything: false alarms went from 19.1% to 25.3%. At the same number of false alarms it was about 1 point better, which could be luck. When it said "ice likely" it was right less often (53.6% against 56.6%), and that broke the rule. So the app keeps the first model. Extra inputs, like snow still lying on the road, didn't help on the practice roads either. The limit is probably the day-before forecast.
 
 ## Limits
 
 - The label is what a sensor reported (ice, snow, frost or slush), not a person looking at the road. Sensors can be wrong. Ones that were clearly broken, judged only by their own readings, were left out.
 - Roads that reported ice more than 60% of the winter, or ice on warm pavement, were left out too.
 - It learned US highways. Side streets, bridges, shade, plows and salt are not in it.
-- 25% of icy hours were still missed. Low never means none.
+- 27.4% of icy hours were still missed. Low never means none.
 
 ## Run it again
 
@@ -43,6 +49,6 @@ Needs Node 22+ and Python with numpy. Run from this folder, in this order:
 
 `node collect.mjs`, `node soil.mjs`, `python train.py`, `python ice.py`, `python prep.py`, `node score.mjs .. first`
 
-Then the exam, from `exam/`: `node ../collect.mjs`, `node ../soil.mjs`, `python prep_exam.py`, `node ../score.mjs ../..`
+Then each exam, from `exam/` and `exam2/`: `node ../collect.mjs`, `node ../soil.mjs`, `python prep_exam.py`, `node ../score.mjs ../..`. For the numbers above, put the `d` and `soil` files of both in one folder with their `lab.json` and `qc.json` merged, and score that.
 
 `collect.mjs` takes a few minutes because it is gentle with the free servers. `sel.json` lists the roads (`more.mjs` is how the second batch was picked).

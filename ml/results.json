@@ -2,90 +2,90 @@
  "test": {
   "winter": "Dec 1, 2025 to Mar 15, 2026",
   "lead": "forecast made the day before",
-  "roads": 57,
-  "states": 13,
-  "hours": 138749,
-  "roadsWithSurfaceState": 46
+  "roads": 136,
+  "states": 14,
+  "hours": 316859,
+  "roadsWithSurfaceState": 110
  },
  "temperature": {
   "old": {
    "avgErrorF": 5.61,
-   "avgErrorNearFreezingF": 4.59,
-   "rightSideOf32Pct": 74.4
+   "avgErrorNearFreezingF": 4.5,
+   "rightSideOf32Pct": 74.2
   },
   "road": {
-   "avgErrorF": 3.5,
-   "avgErrorNearFreezingF": 2.76,
-   "rightSideOf32Pct": 81.2
+   "avgErrorF": 3.56,
+   "avgErrorNearFreezingF": 2.8,
+   "rightSideOf32Pct": 80.7
   }
  },
  "ice": {
   "old": {
-   "iceHours": 13355,
-   "otherHours": 91239,
-   "iceWarned": 64.5,
-   "iceRed": 25.1,
-   "falseWarned": 22.1,
-   "falseRed": 4.3,
-   "iceWhenRed": 45.9,
-   "iceWhenLow": 6.3
+   "iceHours": 32836,
+   "otherHours": 207275,
+   "iceWarned": 62.6,
+   "iceRed": 24.5,
+   "falseWarned": 21.6,
+   "falseRed": 4.2,
+   "iceWhenRed": 48.3,
+   "iceWhenLow": 7
   },
   "now": {
-   "iceHours": 13355,
-   "otherHours": 91239,
-   "iceWarned": 75,
-   "iceRed": 38.7,
-   "falseWarned": 20.8,
-   "falseRed": 5.5,
-   "iceWhenRed": 50.7,
-   "iceWhenLow": 4.4
+   "iceHours": 32836,
+   "otherHours": 207275,
+   "iceWarned": 72.6,
+   "iceRed": 38,
+   "falseWarned": 19.9,
+   "falseRed": 5.1,
+   "iceWhenRed": 54,
+   "iceWhenLow": 5.1
   }
  },
  "chances": [
   {
    "said": 2.6,
-   "happened": 3.3,
-   "hours": 67531
+   "happened": 3.9,
+   "hours": 157011
   },
   {
    "said": 14.4,
-   "happened": 15.3,
-   "hours": 13658
+   "happened": 17.6,
+   "hours": 30572
   },
   {
    "said": 24.7,
-   "happened": 25.7,
-   "hours": 7715
+   "happened": 26.2,
+   "hours": 17018
   },
   {
    "said": 34.7,
-   "happened": 34.4,
-   "hours": 5505
+   "happened": 35.7,
+   "hours": 12378
   },
   {
-   "said": 44.8,
-   "happened": 40.1,
-   "hours": 4107
+   "said": 44.7,
+   "happened": 43.4,
+   "hours": 9009
   },
   {
-   "said": 54.7,
-   "happened": 49.5,
-   "hours": 2500
+   "said": 54.6,
+   "happened": 52.9,
+   "hours": 5715
   },
   {
    "said": 64.7,
-   "happened": 56.1,
-   "hours": 1808
+   "happened": 60.2,
+   "hours": 4123
   },
   {
-   "said": 74.4,
-   "happened": 68.8,
-   "hours": 1472
+   "said": 74.7,
+   "happened": 69.8,
+   "hours": 3674
   },
   {
-   "said": 81.7,
-   "happened": 84.6,
-   "hours": 298
+   "said": 81.5,
+   "happened": 83.3,
+   "hours": 611
   }
  ]
 }
