@@ -9,7 +9,7 @@ Icy pavement alone is linked to **151,944 crashes, 38,770 injuries, and 559 deat
 ## What it does
 
 - **Drivers:** type where you're going. FreezeLine splits the route into short pieces, pulls the hourly forecast for each one, and colors the route green, orange or red. Slide the time and the whole drive answers for that hour; the bar under your finger shows which hours are icy.
-- **Two ways to go:** if there's another real way there, it's on the map and one tap away, with its icy miles and time, and it says when that one has less ice.
+- **Two ways to go:** if your road may ice over and another real way there has less ice, it's on the map and one tap away, with its icy miles and time.
 - **Round trip:** add a time to drive back and it checks the way home too.
 - **Drive it in 3D:** the map tilts behind a car and plays the drive you picked, with the forecast light, snow, road temperature and ice for the minute you would be at each spot.
 - **Share it, save it:** send someone a link that opens it with a fresh forecast, or keep it on your device.

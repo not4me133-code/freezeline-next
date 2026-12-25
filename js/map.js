@@ -120,8 +120,8 @@ export function createMap(container, { onSegmentClick, onSensorClick, onOtherCli
     const sel = ['==', st('sel', 0), 1]; const dim = ['case', ['==', st('dim', 0), 1], 0.35, 1];
     const round = { 'line-cap': 'round', 'line-join': 'round' };
     map.addSource('other', { type: 'geojson', data: otherData });
-    map.addLayer({ id: 'other-casing', type: 'line', source: 'other', layout: round, paint: { 'line-color': palette(tone).case, 'line-opacity': OTHER['other-casing'], 'line-width': 7 } }, firstSymbol);
-    map.addLayer({ id: 'other-line', type: 'line', source: 'other', layout: round, paint: { 'line-color': ['to-color', st('color', '#8b9097')], 'line-opacity': OTHER['other-line'], 'line-width': 3.5 } }, firstSymbol);
+    map.addLayer({ id: 'other-casing', type: 'line', source: 'other', layout: round, paint: { 'line-color': palette(tone).case, 'line-opacity': otherOn ? OTHER['other-casing'] : 0, 'line-width': 7 } }, firstSymbol);
+    map.addLayer({ id: 'other-line', type: 'line', source: 'other', layout: round, paint: { 'line-color': ['to-color', st('color', '#8b9097')], 'line-opacity': otherOn ? OTHER['other-line'] : 0, 'line-width': 3.5 } }, firstSymbol);
     map.addLayer({ id: 'other-hit', type: 'line', source: 'other', layout: round, paint: { 'line-color': '#000', 'line-opacity': 0.001, 'line-width': 30 } }, firstSymbol); // a finger-wide target
     map.addLayer({ id: 'route-shadow', type: 'line', source: 'route', layout: round, paint: { 'line-color': palette(tone).shadow, 'line-opacity': ['*', 0.24, dim], 'line-width': ['case', sel, 17, 14], 'line-blur': 3 } }, firstSymbol);
     map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: round, paint: { 'line-color': palette(tone).case, 'line-opacity': dim, 'line-width': ['case', sel, 14, 11] } }, firstSymbol);
@@ -172,10 +172,10 @@ export function createMap(container, { onSegmentClick, onSensorClick, onOtherCli
     onSegmentClick(seg);
   });
 
-  map.on('mouseenter', 'other-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseenter', 'other-hit', () => { if (otherOn) map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'other-hit', () => { map.getCanvas().style.cursor = ''; });
   map.on('click', 'other-hit', (e) => {
-    if (riding || map.queryRenderedFeatures(e.point, { layers: ['route-line', 'route-casing', 'sensor', 'sensor-far'] }).length) return;
+    if (riding || !otherOn || map.queryRenderedFeatures(e.point, { layers: ['route-line', 'route-casing', 'sensor', 'sensor-far'] }).length) return;
     onOtherClick();
   });
 
@@ -229,8 +229,10 @@ export function createMap(container, { onSegmentClick, onSensorClick, onOtherCli
   }
   // The other way to go: always whole, thinner, wearing its own ice so the two can be compared at a glance.
   const OTHER = { 'other-casing': 1, 'other-line': 1 };
-  function fadeOther(on, ms) {
+  let otherOn = true; // off while your own road has low risk: then there is nothing to compare
+  function fadeOther(want, ms) {
     if (!installed) return;
+    const on = want && otherOn;
     for (const [id, o] of Object.entries(OTHER)) { map.setPaintProperty(id, 'line-opacity-transition', { duration: ms, delay: 0 }); map.setPaintProperty(id, 'line-opacity', on ? o : 0); }
   }
   function buildOther() {
@@ -357,6 +359,7 @@ export function createMap(container, { onSegmentClick, onSensorClick, onOtherCli
       measure();
       build(); buildOther(); fadeOther(true, 0);
     },
+    showOther(on, ms = 220) { if (on === otherOn) return; otherOn = on; if (progress >= 1) fadeOther(true, ms); },
     // Draw the route from start to finish along the roads, like ink, then drop the end pin.
     reveal(ms = 1100) {
       cancelAnimationFrame(revealRaf);

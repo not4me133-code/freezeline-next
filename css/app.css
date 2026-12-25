@@ -194,6 +194,7 @@ input { caret-color: var(--blue); }
 .other:hover { background: var(--soft); } .other:hover::before { opacity: 0; } .other:active { background: var(--soft-2); }
 .other-name { font-size: 15px; line-height: 20px; font-weight: 600; } .other-ice { grid-row: 2; font-size: 14px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; } .other-ice b { font-weight: 600; }
 .other-name, .other-ice { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.other.held { visibility: hidden; }
 .other-go { grid-column: 2; grid-row: 1 / span 2; color: var(--blue); font-size: 15px; font-weight: 600; }
 .other:not([hidden]) + .acts { margin-top: 6px; }
 

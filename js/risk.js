@@ -131,3 +131,10 @@ export function firstHigh(segments, points, from, to) {
 }
 
 export const cToF = (c) => (c == null ? null : c * 9 / 5 + 32);
+
+// Two ways to go at one hour, each as its worst level, miles at every level and miles without a forecast.
+// Is the other one really less icy? A lower worst level, or at least a mile less of it. If its forecast has more holes, we can't say so.
+export function lessIcy(mine, other) {
+  if (mine.level <= 0 || other.level < 0 || other.unknownMi > mine.unknownMi) return false;
+  return other.level < mine.level || (other.level === mine.level && mine.m[mine.level] - other.m[mine.level] >= 1);
+}

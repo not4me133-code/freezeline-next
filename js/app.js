@@ -1,4 +1,4 @@
-import { scoreHour, surfaceAt, LIKELY, HIGH, ELEVATED, UNKNOWN } from './risk.js';
+import { scoreHour, surfaceAt, LIKELY, HIGH, ELEVATED, UNKNOWN, lessIcy } from './risk.js';
 import { suggest, searchAddress, locate, routes, forecast, reverse, detectBridges, fetchNwsAlerts } from './live.js';
 import { isBridgeName, sharedWith, ownStretch, wayNames, milesOff } from './geo.js';
 import { units, setUnits, loadUnits, temp, tempF, degrees, freezing, toUnit, dist, distUnit, distWord, drive } from './units.js';
@@ -213,6 +213,10 @@ for (const e of ['dragstart', 'zoomstart']) mapView.map.on(e, (ev) => { if (ev.o
 let drawnSegs = []; // the road you're on
 let otherSegs = []; // the other way to go, if there is one
 const bothSegs = () => [...drawnSegs, ...otherSegs];
+// The other way is only worth mentioning when your road might ice over and it has less ice. If you already switched to the slower one, the way back stays.
+const offersOther = (d, h = state.hour) => !!d?.pair && state.view === 'commute'
+  && (d.pick !== d.pair[0] || (worst(d, rt(d), h) > 0 && lessIcy(driveSummary(d, h), driveSummary(d, h, legOf(d.routes[otherWay(d)])))));
+const everOffers = (d) => { for (let h = d.windowStart; h <= d.windowEnd; h++) if (offersOther(d, h)) return true; return false; };
 const colorsAt = (h) => { const d = ds(); return bothSegs().map((s) => lvlColor(score(d, s, h).level)); };
 
 // A new route (or switching drivers / plow crews) draws itself in and the camera glides to it.
@@ -223,6 +227,7 @@ function draw({ swap = false } = {}) { // swap: the same drive by its other road
   const d = ds();
   drawnSegs = d ? activeSegments(d) : [];
   otherSegs = d?.pair && state.view === 'commute' ? legOf(d.routes[otherWay(d)]).segments : [];
+  mapView.showOther(offersOther(d), 0);
   mapView.setRoute(drawnSegs, state.view === 'commute', otherSegs, d ? [rt(d).from, rt(d).to] : []);
   cancelAnimationFrame(tweenRaf); shown = null;
   const key = drawnSegs.length ? `${state.view}|${drawnSegs[0].coords[0]}|${drawnSegs.at(-1).coords.at(-1)}|${drawnSegs.length}` : '';
@@ -286,7 +291,7 @@ function padding() {
 }
 
 function fit(onlyRoad, animate = false, wait = 0) {
-  const pick = onlyRoad ? drawnSegs.filter((s) => s.road === onlyRoad) : bothSegs();
+  const pick = onlyRoad ? drawnSegs.filter((s) => s.road === onlyRoad) : otherSegs.length && everOffers(ds()) ? bothSegs() : drawnSegs; // leave room for the other way only if some hour brings it up
   setTouched(!!onlyRoad);
   setTimeout(() => mapView.fit(pick, padding(), animate && !reduceMotion), wait);
 }
@@ -335,8 +340,12 @@ $('#back').addEventListener('click', () => pickLeg(state.leg ? 0 : 1));
 
 // The other way to go: one line under the slider, with its own ice at this hour and what it costs in time.
 function renderOther(d, i, mine) {
-  const box = $('#other'); box.hidden = !d.pair || state.view !== 'commute';
-  if (box.hidden) return;
+  const box = $('#other'); const on = offersOther(d);
+  mapView.showOther(on);
+  // Under your finger the row neither appears nor gives up its place, or the slider would jump away. It catches up when you let go.
+  if (scrubId == null) box.hidden = !on;
+  box.classList.toggle('held', !on);
+  if (!on || box.hidden) return;
   const r = d.routes[otherWay(d)]; const s = driveSummary(d, i, legOf(r)); const extra = Math.round(r.minutes - d.route.minutes);
   const time = extra > 1 ? `${drive(extra)} longer` : extra < -1 ? `${drive(-extra)} shorter` : 'about the same time';
   const html = [`${lessIce(d, mine, s, extra) ? 'Less ice on' : 'Or take'} ${esc(r.name)}`, `<b class="${lvlCls(s.level)}">${s.brief}</b>, ${time}`];
@@ -611,7 +620,7 @@ function buildBars() {
     return { lv: !lv && gap ? UNKNOWN : lv, icy };
   });
   const segs = activeSegments(d); const hours = hoursOf(segs);
-  const other = d.pair && state.view === 'commute' ? hoursOf(legOf(d.routes[otherWay(d)]).segments) : []; // both ways on one scale, so switching shows the difference
+  const other = d.pair && state.view === 'commute' && everOffers(d) ? hoursOf(legOf(d.routes[otherWay(d)]).segments) : []; // both ways on one scale, so switching shows the difference
   const top = Math.max(segs.reduce((x, s) => x + s.miles, 0) * 0.12, ...[...hours, ...other].map((x) => x.icy)); // a mile or two of ice on a long drive stays a low bar
   const box = $('#bars');
   if (box.children.length !== n) box.innerHTML = '<i></i>'.repeat(n);
@@ -758,7 +767,7 @@ timeBox.addEventListener('pointerdown', (e) => {
   scrubTo(e);
 });
 timeBox.addEventListener('pointermove', (e) => { if (e.pointerId === scrubId) scrubTo(e); });
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) timeBox.addEventListener(t, () => { if (scrubId == null) return; scrubId = null; syncSheetHeight(); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) timeBox.addEventListener(t, () => { if (scrubId == null) return; scrubId = null; const d = ds(); if (d) renderOther(d, state.hour, driveSummary(d, state.hour)); syncSheetHeight(); });
 
 function setPressed(sel, on) { document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(on(b)))); }
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', (e) => {
@@ -773,7 +782,7 @@ $('#tip').addEventListener('click', (e) => {
   setHour(+to.dataset.hour);
   if (e.detail === 0) $('#hour').focus({ preventScroll: true }); // the button is gone now: keep the keyboard's place
 });
-$('#other').addEventListener('click', () => pickWay(otherWay(state.live)));
+$('#other').addEventListener('click', (e) => { pickWay(otherWay(state.live)); if (e.detail === 0 && $('#other').hidden) $('#hour').focus({ preventScroll: true }); });
 $('#empty-search').addEventListener('click', openTrip);
 function openLive(shared) {
   state.road = null; state.ranked = null; state.leg = 0; state.backHr = null; state.showLow = false; state.alertsOpen = false; state.allSensors = false; stopLine(); setLine(lineWanted());
@@ -968,7 +977,7 @@ function renderNwsAlert() {
   const el = $('#nws-alert');
   if (!el) return;
   const list = state.live?.route.alerts || [];
-  if (!list.length) { el.hidden = true; return; }
+  if (!list.length) { if (!el.hidden) { el.hidden = true; syncSheetHeight(); } return; }
   const line = (a) => `<b>${esc(a.event)}</b> ${esc(alertWhen(a, Date.now(), state.live.tz) || '')}`;
   const rest = list.slice(1);
   const open = !!state.alertsOpen && rest.length > 0;

@@ -102,3 +102,18 @@ test('the way you picked is found again from one point on it', async () => {
   const p = stopOn(b).map((x) => +x.toFixed(3)); // as rounded as a shared link
   assert.ok(milesOff(p, b.segments) < 0.1); assert.ok(milesOff(p, a.segments) > 1);
 });
+
+test('the other way counts only when it really has less ice', async () => {
+  const { lessIcy } = await import('../js/risk.js');
+  const way = (low, watch, likely, unknownMi = 0) => ({ m: [low, watch, likely], unknownMi, level: likely ? 2 : watch ? 1 : unknownMi ? -1 : 0 });
+  const icy = way(50, 5, 17);
+  assert.equal(lessIcy(way(70, 0, 0), way(75, 0, 0)), false, 'low risk already: nothing to suggest');
+  assert.equal(lessIcy(icy, way(40, 0, 32)), false, 'more ice');
+  assert.equal(lessIcy(icy, way(50, 0, 17)), false, 'the same ice');
+  assert.equal(lessIcy(icy, way(50, 0, 16.5)), false, 'half a mile is no reason');
+  assert.equal(lessIcy(icy, way(60, 0, 11)), true, 'fewer icy miles');
+  assert.equal(lessIcy(icy, way(30, 40, 0)), true, 'nothing worse than slick spots');
+  assert.equal(lessIcy(way(60, 12, 0), way(60, 0, 1)), false, 'slick spots here, likely ice there');
+  assert.equal(lessIcy(icy, way(60, 0, 0, 10)), false, 'part of it has no forecast');
+  assert.equal(lessIcy(way(0, 0, 0, 70), way(75, 0, 0)), false, 'no forecast for your road');
+});
