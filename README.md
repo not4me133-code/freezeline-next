@@ -36,6 +36,8 @@ They learned from pavement sensors on 187 US highway spots over one winter (137 
 | Ice was there when it said "ice likely" | 48.3% | **54%** |
 | Ice was there when it said "low" | 7% | **5.1%** |
 
+We checked it again on December 1 to 24, 2026, with nothing changed: it flagged 70.5% of icy hours and 16% of hours without ice. [See every road and morning](ml/dec2026/README.md), including the ones it missed.
+
 | Level | When |
 |---|---|
 | **Ice likely** | 40% chance of ice or more, or any freezing rain |

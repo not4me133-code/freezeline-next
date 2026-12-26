@@ -32,6 +32,10 @@ The chances are close to what happens: hours given about 25% had ice 26% of the 
 
 The second part of the exam was harder than the first: 71% of icy hours flagged, against 75%. That is why we quote both together and not the first alone.
 
+## Checked again in December 2026
+
+We ran the same model, unchanged, on December 1 to 24, 2026, a winter it had never seen. It flagged **70.5%** of icy hours (72.6% last winter) and **16%** of hours without ice (19.9%). When it said "low," there was ice 3.5% of the time. Every road and morning, including the bad ones, is in [dec2026/](dec2026/README.md). The numbers in the app still come from the final exam above.
+
 ## More roads didn't help
 
 We trained again on 419 roads and two winters, more than twice the data, and wrote down what would count as a win before scoring it. On the 79 new exam roads it flagged more ice (80.5% against 71%), but mostly by flagging more of everything: false alarms went from 19.1% to 25.3%. At the same number of false alarms it was about 1 point better, which could be luck. When it said "ice likely" it was right less often (53.6% against 56.6%), and that broke the rule. So the app keeps the first model. Extra inputs, like snow still lying on the road, didn't help on the practice roads either. The limit is probably the day-before forecast.
