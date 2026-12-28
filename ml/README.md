@@ -42,7 +42,7 @@ We trained again on 419 roads and two winters, more than twice the data, and wro
 
 ## Limits
 
-- The label is what a sensor reported (ice, snow, frost or slush), not a person looking at the road. Sensors can be wrong. Ones that were clearly broken, judged only by their own readings, were left out.
+- The label is what a sensor reported (ice, snow, frost, slush, or an "ice watch": a thin damp film at or below freezing), not a person looking at the road. The [December check](dec2026/README.md) also gives the score without the watch readings. Sensors can be wrong. Ones that were clearly broken, judged only by their own readings, were left out.
 - Roads that reported ice more than 60% of the winter, or ice on warm pavement, were left out too.
 - It learned US highways. Side streets, bridges, shade, plows and salt are not in it.
 - 27.4% of icy hours were still missed. Low never means none.
