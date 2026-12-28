@@ -5,7 +5,7 @@ Does the model still work in a new winter? We ran the live app's model, unchange
 The rules are in [RULES.md](RULES.md). They were written before the data was downloaded, and the parts added later say so.
 
 - **Roads:** the same 146 that were picked for the two final exams, none used for training. The automatic sensor checks kept 123 of them in 12 states for temperature, and 95 of those for ice.
-- **"Ice"** means the sensor reported ice, snow, slush or frost.
+- **"Ice"** means the sensor reported ice, snow, slush, frost or an "ice watch": a thin damp film at or below freezing. After seeing the scores, we checked December again without the watch readings. It still warned on 71.1% of icy hours. When it said "ice likely", 40.5% was ice, snow, slush or frost, and another 17.1% was a watch.
 
 ## Results
 
